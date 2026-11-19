@@ -1,0 +1,1129 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MT Advertising — Agency OS</title>
+<style>
+/*
+  Design Concept: "Premium Command Center"
+  Direction: ChatGPT-inspired typography, deep charcoal/slate neutrals, high-contrast accents,
+  and a refined grid system. Focus on whitespace, subtle transitions, and a professional
+  "SaaS" aesthetic.
+*/
+:root {
+  --bg: #ffffff;
+  --soft: #f9f9f8;
+  --panel: #ffffff;
+  --ink: #0d0d0c;
+  --muted: #676762;
+  --line: #e5e5e0;
+  --accent: #000000;
+  --accent-ink: #ffffff;
+  --green: #10a37f;
+  --amber: #f59e0b;
+  --red: #ef4444;
+  --shadow: 0 4px 20px rgba(0,0,0,0.08);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+
+  /* Typography Stack: Modern, clean, system-native ChatGPT feel */
+  --font-main: "Söhne", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171717;
+    --soft: #212121;
+    --panel: #212121;
+    --ink: #ececec;
+    --muted: #b4b4b4;
+    --line: #303030;
+    --accent: #ffffff;
+    --accent-ink: #0d0d0c;
+    --green: #10a37f;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --shadow: 0 4px 20px rgba(0,0,0,0.3);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #171717;
+  --soft: #212121;
+  --panel: #212121;
+  --ink: #ececec;
+  --muted: #b4b4b4;
+  --line: #303030;
+  --accent: #ffffff;
+  --accent-ink: #0d0d0c;
+  --green: #10a37f;
+  --amber: #f59e0b;
+  --red: #ef4444;
+  --shadow: 0 4px 20px rgba(0,0,0,0.3);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; transition: background-color 0.2s, border-color 0.2s; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-main);
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.01em;
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+/* Sidebar */
+.sidebar {
+  height: 100vh;
+  padding: 24px 16px;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 32px;
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.brand img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.brand div {
+  line-height: 1.1;
+}
+
+.brand small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.nav {
+  display: grid;
+  gap: 4px;
+}
+
+.nav button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  cursor: pointer;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.nav button:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.nav button.active {
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.nav button.active .dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--soft);
+}
+
+.side-bottom {
+  margin-top: auto;
+  padding: 16px 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.online {
+  color: var(--green);
+  font-weight: 600;
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* Main Content */
+.content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  height: 64px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 32px;
+  position: sticky;
+  top: 0;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  backdrop-filter: blur(20px);
+  z-index: 5;
+}
+
+.crumb {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.crumb strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.theme, .plain {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.theme:hover, .plain:hover {
+  border-color: var(--muted);
+}
+
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 48px 32px 80px;
+  width: 100%;
+}
+
+.view {
+  display: none;
+  animation: fadeIn 0.3s ease;
+}
+
+.view.active {
+  display: block;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.eyebrow {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.hero {
+  max-width: 800px;
+  margin: 60px auto 40px;
+  text-align: center;
+}
+
+.hero h1 {
+  font-size: clamp(32px, 6vw, 64px);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  margin: 0 0 20px;
+  font-weight: 800;
+  text-wrap: balance;
+}
+
+.hero p {
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0 auto;
+  max-width: 640px;
+}
+
+/* Prompt Area */
+.prompt {
+  max-width: 800px;
+  margin: 40px auto 0;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  box-shadow: var(--shadow);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.prompt:focus-within {
+  border-color: var(--muted);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--line) 20%, transparent);
+}
+
+textarea, input, select {
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  width: 100%;
+}
+
+.prompt textarea {
+  resize: none;
+  min-height: 120px;
+  padding: 8px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.prompt-foot {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.field-select {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  width: auto;
+  max-width: 240px;
+  background: var(--panel);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.button {
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 10px 20px;
+  border-radius: var(--radius-sm);
+  font: 600 14px inherit;
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.1s;
+}
+
+.button:hover {
+  opacity: 0.9;
+}
+
+.button:active {
+  transform: scale(0.98);
+}
+
+.button.secondary {
+  background: var(--soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Grid & Cards */
+.grid {
+  display: grid;
+  gap: 24px;
+}
+
+.grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  padding: 24px;
+  box-shadow: var(--shadow);
+}
+
+.card h2, .card h3 {
+  letter-spacing: -0.02em;
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+
+.card h2 { font-size: 20px; }
+.card h3 { font-size: 16px; }
+
+.label {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  display: block;
+  margin: 16px 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.input {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--panel);
+  font-size: 14px;
+  transition: border-color 0.2s;
+}
+
+.input:focus {
+  border-color: var(--ink);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--soft);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.status.ready, .status.completed, .status.client_approved { color: var(--green); background: color-mix(in srgb, var(--green) 10%, transparent); }
+.status.running { color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.status.failed, .status.revision_requested { color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.split { display: flex; justify-content: space-between; gap: 16px; align-items: start; }
+
+.section-title {
+  font-size: 32px;
+  letter-spacing: -0.03em;
+  margin: 0 0 12px;
+  font-weight: 800;
+}
+
+.section-copy {
+  color: var(--muted);
+  margin: 0 0 32px;
+  line-height: 1.6;
+  font-size: 16px;
+}
+
+/* Workflow / Steps */
+.steps { display: grid; gap: 0; }
+.step {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+
+.step:last-child { border: 0; }
+
+.step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.step-name {
+  font-size: 14px;
+  font-weight: 600;
+  display: block;
+}
+
+.step-detail {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+/* Activity */
+.activity {
+  max-height: 600px;
+  overflow-y: auto;
+}
+
+.event {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.event-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 6px;
+  background: var(--ink);
+}
+
+.event-dot.agent { background: #7752d9; }
+.event-dot.handoff { background: #187b9a; }
+.event-dot.media { background: #c07d09; }
+.event-dot.alert { background: var(--red); }
+
+.event strong { font-weight: 600; }
+.event small { color: var(--muted); font-size: 12px; display: block; margin-top: 2px; }
+.event time { color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Agents */
+.agent-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.agent {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.agent:hover {
+  transform: translateY(-2px);
+  border-color: var(--muted);
+}
+
+.agent strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.agent span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.filters {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+/* Provider Table Styles */
+.provider-catalog-container {
+  width: 100%;
+  overflow-x: auto;
+  margin-bottom: 24px;
+}
+
+.provider-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+}
+
+.provider-table th {
+  background: var(--soft);
+  padding: 12px 16px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  border-bottom: 2px solid var(--line);
+}
+
+.provider-table td {
+  padding: 16px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.provider-table tr:hover td {
+  background: color-mix(in srgb, var(--soft) 50%, transparent);
+}
+
+.provider-family {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.build-status {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.status-implemented { color: var(--green); }
+.status-pending { color: var(--muted); font-style: italic; }
+.status-not-yet { color: var(--red); }
+
+.provider-description {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Miscellaneous */
+.notice {
+  border: 1px solid #e8d098;
+  background: #fff9e9;
+  color: #785000;
+  border-radius: var(--radius-md);
+  padding: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+[data-theme="dark"] .notice {
+  background: #2a241a;
+  border-color: #4a3d2a;
+  color: #dfc8a0;
+}
+
+.empty {
+  padding: 32px 0;
+  color: var(--muted);
+  text-align: center;
+  font-size: 14px;
+}
+
+.hidden { display: none !important; }
+
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  max-width: 360px;
+  background: var(--ink);
+  color: var(--bg);
+  padding: 16px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.2);
+  z-index: 100;
+  animation: slideUp 0.3s ease;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(20px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.onboarding {
+  margin: 48px auto 0;
+  max-width: 800px;
+}
+
+.onboarding summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  font-weight: 500;
+}
+
+.onboard-inner {
+  margin-top: 20px;
+}
+
+.media-result {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  margin-top: 16px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 850px) {
+  .shell { display: block; }
+  .sidebar {
+    height: auto;
+    position: static;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 16px;
+  }
+  .brand { padding: 0 0 20px; }
+  .nav { display: flex; overflow-x: auto; padding-bottom: 8px; }
+  .nav button { white-space: nowrap; }
+  .side-bottom { display: none; }
+  .topbar { padding: 0 16px; }
+  .page { padding: 32px 16px; }
+  .grid.two, .grid.three { grid-template-columns: 1fr; }
+  .hero { margin-top: 30px; }
+  .prompt-foot { flex-direction: column; align-items: stretch; }
+  .field-select { max-width: none; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="/mtlogo.png" alt="MT Advertising">
+      <div>MT Advertising<small>AGENCY OS</small></div>
+    </div>
+    <nav class="nav">
+      <button class="active" data-view="workspace"><i class="dot"></i>Workspace</button>
+      <button data-view="activity"><i class="dot"></i>Live activity</button>
+      <button data-view="agents"><i class="dot"></i>Agent team</button>
+      <button data-view="studio"><i class="dot"></i>Creative studio</button>
+      <button data-view="connections"><i class="dot"></i>Connections</button>
+    </nav>
+    <div class="side-bottom">
+      <span id="apiState" class="online">● System online</span>
+      <span>Human approval is required before external actions.</span>
+    </div>
+  </aside>
+  <main class="content">
+    <header class="topbar">
+      <div class="crumb"><strong id="viewTitle">Workspace</strong><span id="crumbDetail"> · Your agency command center</span></div>
+      <div class="top-actions">
+        <span id="workflowPill" class="status">No active campaign</span>
+        <button class="theme" id="themeToggle">◐ Theme</button>
+      </div>
+    </header>
+    <div class="page">
+      <section id="workspace" class="view active">
+        <div class="hero">
+          <div class="eyebrow">Your full-service AI advertising agency</div>
+          <h1>What do you want to make happen?</h1>
+          <p>Brief your agency in plain English. The right specialists will research, plan, create, review, and bring the work back to you for approval.</p>
+        </div>
+        <div class="prompt">
+          <textarea id="brief" placeholder="Example: Launch our new skincare line in Egypt. We need a campaign strategy, social content, paid media plan and visual direction for women aged 25–40."></textarea>
+          <div class="prompt-foot">
+            <select class="field-select" id="clientPicker">
+              <option value="">Select or onboard a client</option>
+            </select>
+            <span style="flex:1"></span>
+            <button class="button" id="createCampaign">Start agency work →</button>
+          </div>
+        </div>
+        <details class="onboarding" open>
+          <summary>New client? Create their shared workspace first</summary>
+          <div class="card onboard-inner">
+            <div class="grid two">
+              <div>
+                <label class="label">Client / brand name</label>
+                <input class="input" id="clientName" placeholder="Acme Brand">
+                <label class="label">Client ID</label>
+                <input class="input" id="clientId" placeholder="acme-brand">
+              </div>
+              <div>
+                <label class="label">Shared client context</label>
+                <textarea class="input" id="clientContext" rows="5" placeholder='{"audience":"...","approved_claims":["..."],"brand_rules":"...","budget":"..."}'>{}</textarea>
+                <div class="row" style="margin-top:12px">
+                  <button class="button secondary" id="saveClient">Save client workspace</button>
+                  <span id="clientResult" class="micro"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+        <div id="workflowArea" class="hidden" style="margin-top:38px">
+          <div class="split">
+            <div>
+              <h2 class="section-title">Campaign progress</h2>
+              <p class="section-copy" id="workflowMeta"></p>
+            </div>
+            <div class="row">
+              <button class="button secondary" id="refreshWorkflow">Refresh</button>
+              <button class="button" id="runWorkflow">Run agent team</button>
+            </div>
+          </div>
+          <div class="grid two">
+            <div class="card">
+              <div id="workflowSteps" class="steps"></div>
+            </div>
+            <div class="card">
+              <h3>Decision desk</h3>
+              <div id="reviewBox" class="micro">The agency will request your review before any consequential action.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="activity" class="view">
+        <div class="split">
+          <div>
+            <h1 class="section-title">Live agency activity</h1>
+            <p class="section-copy">Every assignment, handoff, generation and approval is recorded here.</p>
+          </div>
+          <button class="plain" id="refreshActivity">Refresh now</button>
+        </div>
+        <div class="grid two">
+          <div class="card">
+            <h2>What’s happening</h2>
+            <div id="eventFeed" class="activity">
+              <div class="empty">Choose or start a campaign to see activity.</div>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Agent conversations</h2>
+            <div id="messageFeed" class="activity">
+              <div class="empty">Agent-to-agent handoffs will appear here.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="agents" class="view">
+        <h1 class="section-title">Your specialist team</h1>
+        <p class="section-copy">69 roles, each with a specific mandate, quality standard and authority boundary.</p>
+        <div class="filters">
+          <input class="input" id="agentSearch" placeholder="Search role or department" style="max-width:420px">
+        </div>
+        <div id="agentList" class="agent-list"></div>
+      </section>
+
+      <section id="studio" class="view">
+        <h1 class="section-title">Creative studio</h1>
+        <p class="section-copy">Generate media through a provider you connect. Generated work is stored as a draft and never published automatically.</p>
+        <div class="grid two">
+          <div class="card">
+            <h2>Image generation</h2>
+            <label class="label">Provider</label>
+            <select class="input" id="imageProvider"></select>
+            <label class="label">Prompt</label>
+            <textarea class="input" id="imagePrompt" rows="5" placeholder="Describe the visual, composition, brand, lighting and format."></textarea>
+            <label class="label">Size (optional)</label>
+            <input class="input" id="imageSize" placeholder="1024x1024">
+            <button class="button" id="generateImage" style="margin-top:14px">Generate image</button>
+            <div id="imageResult" class="media-result"></div>
+          </div>
+          <div class="card">
+            <h2>Video generation</h2>
+            <label class="label">Provider</label>
+            <select class="input" id="videoProvider"></select>
+            <label class="label">Prompt</label>
+            <textarea class="input" id="videoPrompt" rows="5" placeholder="Describe subject, action, shots, style, duration and sound."></textarea>
+            <label class="label">Duration in seconds (optional)</label>
+            <input class="input" id="videoDuration" type="number" min="1" max="60" placeholder="8">
+            <button class="button" id="generateVideo" style="margin-top:14px">Submit video job</button>
+            <div id="videoResult" class="media-result"></div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:24px">
+          <h2>Media jobs</h2>
+          <div id="mediaJobs" class="activity">
+            <div class="empty">No generation jobs yet.</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="connections" class="view">
+        <h1 class="section-title">Models & connections</h1>
+        <p class="section-copy">Bring your own key. Configure the AI backbone of your agency. Modalities are enabled per provider based on their API capabilities.</p>
+
+        <div class="card" style="margin-bottom: 32px;">
+          <h2>Provider Catalog</h2>
+          <p class="micro" style="margin-bottom: 16px;">Current integration status across supported provider families.</p>
+          <div class="provider-catalog-container">
+            <table class="provider-table">
+              <thead>
+                <tr>
+                  <th>Provider Family</th>
+                  <th>Build Status</th>
+                  <th>Integration Level</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="provider-family">OpenAI-compatible</td>
+                  <td><span class="build-status status-implemented">Adapter implemented</span></td>
+                  <td class="provider-description">Full support for Chat Completions and Tool Calling. Compatible with LocalLLM and vLLM endpoints.</td>
+                </tr>
+                <tr>
+                  <td class="provider-family">Anthropic</td>
+                  <td><span class="build-status status-implemented">Adapter implemented</span></td>
+                  <td class="provider-description">Direct integration with Messages API. Optimized for high-context window management.</td>
+                </tr>
+                <tr>
+                  <td class="provider-family">Google Gemini</td>
+                  <td><span class="build-status status-implemented">Compatible endpoint</span></td>
+                  <td class="provider-description">Native Vertex AI / AI Studio integration. Supports multimodal prompt injection.</td>
+                </tr>
+                <tr>
+                  <td class="provider-family">OpenRouter</td>
+                  <td><span class="build-status status-implemented">Adapter implemented</span></td>
+                  <td class="provider-description">Unified gateway access to 100+ models with standardized OpenAI-compatible routing.</td>
+                </tr>
+                <tr>
+                  <td class="provider-family">NVIDIA NIM</td>
+                  <td><span class="build-status status-implemented">Compatible endpoint</span></td>
+                  <td class="provider-description">Accelerated inference via NVIDIA Build. Access to Llama-3 and Mixtral optimized kernels. <a href="https://build.nvidia.com/models" target="_blank" style="color: var(--ink); font-weight: 600;">View Model Catalogue →</a></td>
+                </tr>
+                <tr>
+                  <td class="provider-family">MiniMax / DeepSeek</td>
+                  <td><span class="build-status status-implemented">Compatible endpoint</span></td>
+                  <td class="provider-description">Direct API connectivity for high-efficiency reasoning and coding models.</td>
+                </tr>
+                <tr>
+                  <td class="provider-family">Image Generation</td>
+                  <td><span class="build-status status-not-yet">Not yet implemented</span></td>
+                  <td class="provider-description">Requires DALL-E 3 / Midjourney / Stable Diffusion adapter implementation.</td>
+                </tr>
+                <tr>
+                  <td class="provider-family">Video Generation</td>
+                  <td><span class="build-status status-not-yet">Not yet implemented</span></td>
+                  <td class="provider-description">Requires Sora / Runway / Luma API integration for async job polling.</td>
+                </tr>
+                <tr>
+                  <td class="provider-family">Voice / Audio</td>
+                  <td><span class="build-status status-not-yet">Not yet implemented</span></td>
+                  <td class="provider-description">Requires OpenAI TTS / ElevenLabs integration for audio asset synthesis.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid two">
+          <div class="card">
+            <h2>Add an AI provider</h2>
+            <label class="label">Select Provider</label>
+            <select class="input" id="providerPreset">
+              <option value="">-- Custom Provider --</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="nvidia">NVIDIA NIM</option>
+              <option value="google">Google Gemini</option>
+            </select>
+            <label class="label">Provider label</label>
+            <input class="input" id="providerId" placeholder="e.g. openai, openrouter, my-video-provider">
+            <label class="label">API format</label>
+            <select class="input" id="providerKind">
+              <option value="openai_compatible">OpenAI-compatible</option>
+              <option value="anthropic">Anthropic Messages</option>
+              <option value="google">Google Gemini</option>
+            </select>
+            <label class="label">Base URL</label>
+            <input class="input" id="providerUrl" placeholder="https://api.provider.com/v1">
+            <label class="label">Default model</label>
+            <input class="input" id="providerModel" placeholder="Model ID">
+            <label class="label">API key</label>
+            <input class="input" id="providerKey" type="password" placeholder="Stored encrypted; never shown again">
+            <div class="row" style="margin-top:12px; gap:16px">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:14px">
+                <input type="checkbox" class="capability" value="text" checked> Text
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:14px">
+                <input type="checkbox" class="capability" value="image"> Image
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:14px">
+                <input type="checkbox" class="capability" value="video"> Video
+              </label>
+            </div>
+            <details>
+              <summary class="micro" style="margin-top:12px;cursor:pointer; font-weight:600">Advanced generation endpoint paths</summary>
+              <label class="label">Image path</label>
+              <input class="input" id="imagePath" placeholder="/images/generations">
+              <label class="label">Video submit path</label>
+              <input class="input" id="videoPath" placeholder="/videos">
+            </details>
+            <button class="button" id="saveProvider" style="margin-top:20px">Save encrypted provider key</button>
+            <div id="providerResult" class="media-result"></div>
+          </div>
+          <div class="card">
+            <h2>Connected providers</h2>
+            <div id="providerList">
+              <div class="empty">No provider connected yet.</div>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:24px">
+          <h2>Social & business platforms</h2>
+          <div class="notice">A saved connection is not a live integration. Publishing, DMs, ads and email remain disabled until the platform’s OAuth application, scopes, account binding and read/write verification are completed.</div>
+          <div id="connectorList"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script>
+const $=id=>document.getElementById(id);
+const state={workspace:'default',activeWorkflow:null,agents:[],providers:[]};
+const titles={workspace:['Workspace',' · Your agency command center'],activity:['Live activity',' · Follow every agent handoff'],agents:['Agent team',' · 69 specialist roles'],studio:['Creative studio',' · Draft media with connected providers'],connections:['Connections',' · Your keys and platform access']};
+
+async function api(path,options={}){
+  const token = "dev-token";
+  const headers = {
+    'Content-Type':'application/json',
+    'Authorization': `Bearer ${token}`
+  };
+  const response=await fetch(path,{headers, ...options});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.detail||JSON.stringify(data));
+  return data
+}
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(message){const node=$('toast');node.textContent=message;node.classList.remove('hidden');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>node.classList.add('hidden'),4500)}
+function formatTime(value){try{return new Date(value.replace(' ','T')+'Z').toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}catch{return ''}}
+function status(value){return `<span class="status ${esc(value)}">${esc((value||'unknown').replaceAll('_',' '))}</span>`}
+
+function setView(view){
+  document.querySelectorAll('.view').forEach(n=>n.classList.toggle('active',n.id===view));
+  document.querySelectorAll('.nav button').forEach(n=>n.classList.toggle('active',n.dataset.view===view));
+  $('viewTitle').textContent=titles[view][0];
+  $('crumbDetail').textContent=titles[view][1];
+  if(view==='activity')refreshActivity();
+  if(view==='studio')refreshMedia();
+}
+document.querySelectorAll('.nav button').forEach(button=>button.onclick=()=>setView(button.dataset.view));
+
+async function boot(){try{const health=await api('/health');$('apiState').textContent='● System online · '+health.agents+' agents';state.agents=await api('/agents');renderAgents();await Promise.all([refreshClients(),refreshProviders(),refreshConnectors(),refreshWorkflows()])}catch(error){$('apiState').textContent='● API unavailable';toast(error.message)}}
+
+async function refreshClients(){const clients=await api('/clients?workspace_id='+encodeURIComponent(state.workspace));$('clientPicker').innerHTML='<option value="">Select or onboard a client</option>'+clients.map(client=>`<option value="${esc(client.id)}">${esc(client.name)}</option>`).join('')}
+
+async function saveClient(){let context;try{context=JSON.parse($('clientContext').value||'{}')}catch{throw new Error('Shared client context must be valid JSON.')}const name=$('clientName').value.trim(),id=$('clientId').value.trim();if(!name||!id)throw new Error('Enter a client name and a client ID.');const client=await api('/clients/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({workspace_id:state.workspace,name,brand_context:context})});$('clientResult').textContent='Saved context version '+client.version+'.';await refreshClients();$('clientPicker').value=id;toast('Client workspace saved')}
+$('saveClient').onclick=async()=>{try{await saveClient()}catch(error){toast(error.message)}};
+
+$('createCampaign').onclick=async()=>{try{const clientId=$('clientPicker').value;if(!clientId)throw new Error('Select a client, or create a client workspace first.');const brief=$('brief').value.trim();if(brief.length<3)throw new Error('Tell the agency what you want to achieve.');const workflow=await api('/workflows/campaign/create',{method:'POST',body:JSON.stringify({workspace_id:state.workspace,client_id:clientId,brief})});state.activeWorkflow=workflow.id;$('workflowArea').classList.remove('hidden');renderWorkflow(workflow);$('workflowPill').innerHTML='Campaign ready';toast('Campaign created — review the plan, then run your agent team.');setView('workspace')}catch(error){toast(error.message)}};
+
+async function refreshWorkflows(){const workflows=await api('/workflows?workspace_id='+encodeURIComponent(state.workspace));if(!state.activeWorkflow&&workflows.length)state.activeWorkflow=workflows[0].id;if(state.activeWorkflow){$('workflowArea').classList.remove('hidden');await refreshWorkflow()}}
+async function refreshWorkflow(){if(!state.activeWorkflow)return;const workflow=await api('/workflows/'+state.activeWorkflow);renderWorkflow(workflow)}
+
+function renderWorkflow(workflow){
+  $('workflowPill').innerHTML=status(workflow.status);
+  $('workflowMeta').textContent=`${workflow.name} · ${workflow.client_context?.name||workflow.client_id} · client context v${workflow.client_context?.version||'?'}`;
+  $('workflowSteps').innerHTML=workflow.steps.map((step,index)=>`<div class="step"><span class="step-num">${index+1}</span><div><span class="step-name">${esc(step.role_id)}</span><span class="step-detail">${esc(step.objective)}</span></div>${status(step.status)}</div>`).join('');
+  const approval=workflow.pending_approval;
+  if(approval){
+    $('reviewBox').innerHTML=`<p><strong>Client decision required</strong></p><p>The final package is ready for your review. Approval records consent only; it does not publish, spend, or contact anyone.</p><div class="row"><button class="button" onclick="decideApproval('${esc(approval.id)}','approve')">Approve package</button><button class="button secondary" onclick="decideApproval('${esc(approval.id)}','reject')">Request revision</button></div>`;
+  } else {
+    $('reviewBox').innerHTML=`<p>${status(workflow.status)}</p><p>The Managing Director and quality roles will ask for your decision at the right time.</p>`;
+  }
+}
+
+async function decideApproval(id,decision){const note=prompt(decision==='approve'?'Approval note (optional):':'What should the team revise?')??'';try{await api('/approvals/'+id+'/decision',{method:'POST',body:JSON.stringify({approved_by:'client',decision,note})});await refreshWorkflow();toast('Client decision recorded')}catch(error){toast(error.message)}}window.decideApproval=decideApproval;
+
+$('runWorkflow').onclick=async()=>{if(!state.activeWorkflow)return;const button=$('runWorkflow');button.disabled=true;button.textContent='Agents are working…';try{const provider=state.providers.find(p=>p.capabilities.includes('text'));if(!provider)throw new Error('Connect a text-capable provider first.');const result=await api('/workflows/'+state.activeWorkflow+'/run?provider_id='+encodeURIComponent(provider.provider_id),{method:'POST'});toast(`Workflow: ${result.status}`);await refreshWorkflow();await refreshActivity()}catch(error){toast(error.message)}finally{button.disabled=false;button.textContent='Run agent team'}};
+$('refreshWorkflow').onclick=()=>refreshWorkflow().catch(e=>toast(e.message));
+
+function renderAgents(){
+  const query=$('agentSearch')?.value?.toLowerCase()||'';
+  const agents=state.agents.filter(agent=>(agent.role+' '+agent.department).toLowerCase().includes(query));
+  $('agentList').innerHTML=agents.map(agent=>`<article class="agent"><strong>${esc(agent.role)}</strong><span>${esc(agent.department)} · ${esc(agent.id)}</span></article>`).join('')||'<div class="empty">No agent matches that search.</div>';
+}
+$('agentSearch').oninput=renderAgents;
+
+function eventClass(type){if(type.includes('handoff')||type.includes('message'))return'handoff';if(type.includes('media')||type.includes('generation'))return'media';if(type.includes('failed'))return'alert';return'agent'}
+
+async function refreshActivity(){try{const suffix='?workspace_id='+encodeURIComponent(state.workspace)+(state.activeWorkflow?'&workflow_id='+encodeURIComponent(state.activeWorkflow):'');const [events,messages]=await Promise.all([api('/events'+suffix),api('/messages'+suffix)]);$('eventFeed').innerHTML=events.map(item=>`<div class="event"><i class="event-dot ${eventClass(item.event_type)}"></i><div><strong>${esc(item.event_type.replaceAll('.',' · '))}</strong><small>${esc(item.actor)}${item.payload.role_id?' · '+esc(item.payload.role_id):''}</small></div><time>${formatTime(item.created_at)}</time></div>`).join('')||'<div class="empty">No activity recorded yet.</div>';$('messageFeed').innerHTML=messages.map(item=>`<div class="event"><i class="event-dot handoff"></i><div><strong>${esc(item.from_role)} → ${esc(item.to_role)}</strong><small>${esc(item.message_type)} · ${esc(item.subject)}</small></div><time>${formatTime(item.created_at)}</time></div>`).join('')||'<div class="empty">No agent messages yet.</div>'}catch(error){toast(error.message)}}
+$('refreshActivity').onclick=refreshActivity;
+
+async function refreshProviders(){
+  state.providers=await api('/providers?workspace_id='+encodeURIComponent(state.workspace));
+  $('providerList').innerHTML=state.providers.map(provider=>`<div class="provider" style="padding:12px 0; border-bottom:1px solid var(--line);"><strong style="font-size:14px">${esc(provider.provider_id)}</strong> ${status(provider.provider_kind)}<p style="margin:4px 0 0; color:var(--muted); font-size:13px">${esc(provider.default_model||'No default model')} · ${provider.capabilities.map(esc).join(', ')}</p></div>`).join('')||'<div class="empty">No provider connected yet.</div>';
+  const options=(capability)=>'<option value="">Select a '+capability+' provider</option>'+state.providers.filter(provider=>provider.capabilities.includes(capability)).map(provider=>`<option value="${esc(provider.provider_id)}">${esc(provider.provider_id)} · ${esc(provider.default_model||'choose model')}</option>`).join('');
+  $('imageProvider').innerHTML=options('image');
+  $('videoProvider').innerHTML=options('video');
+}
+
+const PROVIDER_PRESETS = {
+  openai: { id: 'openai', kind: 'openai_compatible', url: 'https://api.openai.com/v1', model: 'gpt-4o', capabilities: ['text'] },
+  anthropic: { id: 'anthropic', kind: 'anthropic', url: 'https://api.anthropic.com/v1', model: 'claude-3-5-sonnet-20240620', capabilities: ['text'] },
+  openrouter: { id: 'openrouter', kind: 'openai_compatible', url: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o', capabilities: ['text'] },
+  nvidia: { id: 'nvidia', kind: 'openai_compatible', url: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.1-405b-instruct', capabilities: ['text'] },
+  google: { id: 'google', kind: 'google', url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-1.5-pro', capabilities: ['text'] }
+};
+
+$('providerPreset').onchange=()=>{
+  const preset=PROVIDER_PRESETS[$('providerPreset').value];
+  if(!preset) {
+    $('providerId').value='';
+    $('providerKind').value='openai_compatible';
+    $('providerUrl').value='';
+    $('providerModel').value='';
+    return;
+  }
+  $('providerId').value=preset.id;
+  $('providerKind').value=preset.kind;
+  $('providerUrl').value=preset.url;
+  $('providerModel').value=preset.model;
+  document.querySelectorAll('.capability').forEach(cb=>cb.checked=preset.capabilities.includes(cb.value));
+};
+
+$('saveProvider').onclick=async()=>{try{const provider_id=$('providerId').value.trim(),api_key=$('providerKey').value.trim();if(!provider_id||!api_key)throw new Error('Provider label and API key are required.');const capabilities=[...document.querySelectorAll('.capability:checked')].map(input=>input.value);const generation_config={};if($('imagePath').value.trim())generation_config.image_path=$('imagePath').value.trim();if($('videoPath').value.trim())generation_config.video_submit_path=$('videoPath').value.trim();const saved=await api('/providers/credentials?workspace_id='+encodeURIComponent(state.workspace),{method:'POST',body:JSON.stringify({provider_id,api_key,base_url:$('providerUrl').value.trim()||null,default_model:$('providerModel').value.trim()||null,provider_kind:$('providerKind').value,capabilities,generation_config})});$('providerKey').value='';$('providerResult').textContent=`Saved ${saved.provider_id} with ${saved.capabilities.join(', ')} capability.`;await refreshProviders();toast('Provider key encrypted and saved')}catch(error){toast(error.message)}};
+
+async function generateMedia(kind){try{const provider=$(kind+'Provider').value,prompt=$(kind+'Prompt').value.trim();if(!provider||!prompt)throw new Error('Choose a connected provider and enter a prompt.');const payload={workspace_id:state.workspace,client_id:$('clientPicker').value||'default',provider_id:provider,prompt,workflow_id:state.activeWorkflow};if(kind==='image')payload.size=$('imageSize').value.trim()||null;else payload.duration_seconds=$('videoDuration').value?Number($('videoDuration').value):null;const output=$(kind+'Result');output.textContent='Working…';const result=await api('/media/'+kind+'s',{method:'POST',body:JSON.stringify(payload)});output.textContent=`${result.status} · job ${result.job_id}\n${JSON.stringify(result.result.asset||result.result.external_job_id||{},null,2)}`;await refreshMedia();await refreshActivity()}catch(error){$(kind+'Result').textContent='Error: '+error.message}}
+$('generateImage').onclick=()=>generateMedia('image');
+$('generateVideo').onclick=()=>generateMedia('video');
+
+async function refreshMedia(){try{const jobs=await api('/media/jobs?workspace_id='+encodeURIComponent(state.workspace)+(state.activeWorkflow?'&workflow_id='+encodeURIComponent(state.activeWorkflow):''));$('mediaJobs').innerHTML=jobs.map(job=>`<div class="event"><i class="event-dot media"></i><div><strong>${esc(job.modality)} · ${esc(job.provider_id)}</strong><small>${esc(job.prompt)}</small></div><div>${status(job.status)}</div></div>`).join('')||'<div class="empty">No generation jobs yet.</div>'}catch(error){toast(error.message)}}
+
+async function refreshConnectors(){const catalogue=await api('/connectors/catalog');const configured=await api('/connections?workspace_id='+encodeURIComponent(state.workspace));const map=new Map(configured.map(connection=>[connection.connector_id,connection]));$('connectorList').innerHTML=(catalogue.platform_connectors||[]).map(connector=>{const connection=map.get(connector.id);return `<div class="connector" style="display:flex; align-items:center; justify-content:space-between; padding:16px 0; border-bottom:1px solid var(--line);"><div><strong>${esc(connector.label)}</strong> ${connection?status(connection.status):status('not_connected')}<p style="margin:4px 0 0; color:var(--muted); font-size:13px">${esc((connector.capabilities||[]).join(' · '))}</p></div><button class="button secondary" onclick="configureConnector('${esc(connector.id)}','${esc(connector.label)}')">${connection?'View setup':'Set up'}</button></div>`}).join('')}
+
+async function configureConnector(id,label){try{const name=prompt(`Name this ${label} connection:`,label);if(name===null)return;await api('/connections?workspace_id='+encodeURIComponent(state.workspace),{method:'POST',body:JSON.stringify({connector_id:id,display_name:name})});await refreshConnectors();toast(`${label} setup saved. OAuth verification is still required before it can act.`)}catch(error){toast(error.message)}}window.configureConnector=configureConnector;
+
+$('themeToggle').onclick=()=>{const root=document.documentElement;root.dataset.theme=root.dataset.theme==='dark'?'light':'dark'};
+setInterval(()=>{if(state.activeWorkflow)refreshActivity().catch(()=>{})},9000);
+boot();
+</script>
+</body>
+</html>

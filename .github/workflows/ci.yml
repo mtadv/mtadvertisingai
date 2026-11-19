@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12']
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies and project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Byte-compile sources
+        run: python -m compileall src
+
+      - name: Run tests
+        # The app reads AGENCY_MASTER_ENCRYPTION_KEY and hashes whatever string
+        # it finds into a Fernet key (src/agency_os/security.py), so a dummy
+        # value is sufficient — no real secret is required. Tests do not need
+        # the production key.
+        env:
+          AGENCY_MASTER_ENCRYPTION_KEY: ci-dummy-key-not-a-secret
+        run: pytest -q
+
+      - name: Lint (ruff, advisory)
+        # ruff is not a project dependency; it is installed here ad hoc.
+        # Scoped to critical rules (syntax/undefined names/unused imports).
+        # Advisory only: the codebase has pre-existing lint findings that are
+        # out of scope for Phase 0, so this step reports but does not fail.
+        continue-on-error: true
+        run: |
+          pip install ruff==0.17.5
+          ruff check --select E9,F src tests

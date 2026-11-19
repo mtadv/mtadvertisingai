@@ -1,0 +1,42 @@
+[
+  {
+    "id": "openai",
+    "label": "OpenAI",
+    "kind": "openai_compatible",
+    "base_url": "https://api.openai.com/v1",
+    "default_model": "gpt-4o",
+    "capabilities": ["text"]
+  },
+  {
+    "id": "anthropic",
+    "label": "Anthropic",
+    "kind": "anthropic",
+    "base_url": "https://api.anthropic.com/v1",
+    "default_model": "claude-3-5-sonnet-20240620",
+    "capabilities": ["text"]
+  },
+  {
+    "id": "openrouter",
+    "label": "OpenRouter",
+    "kind": "openai_compatible",
+    "base_url": "https://openrouter.ai/api/v1",
+    "default_model": "openai/gpt-4o",
+    "capabilities": ["text"]
+  },
+  {
+    "id": "nvidia",
+    "label": "NVIDIA NIM",
+    "kind": "openai_compatible",
+    "base_url": "https://integrate.api.nvidia.com/v1",
+    "default_model": "meta/llama-3.1-405b-instruct",
+    "capabilities": ["text"]
+  },
+  {
+    "id": "google",
+    "label": "Google Gemini",
+    "kind": "google",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "default_model": "gemini-1.5-pro",
+    "capabilities": ["text"]
+  }
+]

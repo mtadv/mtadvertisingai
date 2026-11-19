@@ -1,0 +1,31 @@
+{
+  "text": {
+    "status": "implemented_for_text",
+    "adapters": [
+      "openai_compatible",
+      "anthropic",
+      "google"
+    ],
+    "notes": "Text completion path implemented; provider model IDs and request options must be validated per provider."
+  },
+  "image": {
+    "status": "implemented_for_configured_openai_compatible_endpoints",
+    "adapters": ["openai_compatible"],
+    "notes": "Supports image-generation requests to a configured compatible /images/generations-style endpoint. Generated asset metadata is persisted; input-asset editing and provider-specific reference-image schemas still require adapters."
+  },
+  "video": {
+    "status": "submit_interface_implemented_for_configured_openai_compatible_endpoints",
+    "adapters": ["openai_compatible"],
+    "notes": "Supports video-job submission to a configured compatible /videos-style endpoint and persists job state. Provider-specific polling, webhooks, download, reference media and transcoding still require an adapter."
+  },
+  "audio_voice": {
+    "status": "interface_planned_not_implemented",
+    "adapters": [],
+    "notes": "Needs TTS/STT/voice-cloning adapters, consent and voice-rights controls, audio asset lifecycle."
+  },
+  "publishing_social_ads_crm": {
+    "status": "not_implemented",
+    "adapters": [],
+    "notes": "Requires official platform connectors, OAuth scopes, account ownership checks, permissions and approval gates."
+  }
+}

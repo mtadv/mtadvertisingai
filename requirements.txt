@@ -1,0 +1,15 @@
+# Runtime dependencies for local development and deployment.
+fastapi>=0.110
+uvicorn[standard]>=0.27
+httpx>=0.27
+pydantic>=2.6
+cryptography>=42
+python-multipart>=0.0.9
+sqlalchemy[asyncio]>=2.0
+aiosqlite>=0.19
+PyJWT>=2.0
+passlib[bcrypt]>=1.7.4
+
+# Test dependencies.
+pytest>=8
+pytest-asyncio>=0.23

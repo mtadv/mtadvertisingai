@@ -1,0 +1,212 @@
+{
+  "instagram": [
+    [
+      "ig_reel",
+      "Reel brief to hooks, script, on-screen text and timed beat sheet"
+    ],
+    [
+      "ig_viral_research",
+      "Rank niche content outliers against each creator/account baseline; explain format and structure"
+    ],
+    [
+      "ig_caption",
+      "Write and lint captions for clarity, voice and visible preview"
+    ],
+    [
+      "ig_carousel",
+      "Create carousel narrative, cover, slide copy and production specs"
+    ],
+    [
+      "ig_story",
+      "Plan story sequence, interaction sticker purpose and DM funnel"
+    ],
+    [
+      "ig_profile_audit",
+      "Audit profile positioning, bio, highlights and conversion path"
+    ],
+    [
+      "ig_weekly_plan",
+      "Create channel-specific weekly content plan"
+    ],
+    [
+      "ig_humanize",
+      "Editorial voice and quality lint; never claim AI-detection evasion"
+    ],
+    [
+      "ig_comment",
+      "Draft contextual comments for human approval"
+    ],
+    [
+      "ig_reply",
+      "Classify and draft replies to comments"
+    ],
+    [
+      "ig_dm",
+      "Draft DM flows and classify inbound messages; approval required to send"
+    ],
+    [
+      "ig_repurpose",
+      "Repurpose source asset into distinct native formats"
+    ],
+    [
+      "ig_performance_audit",
+      "Analyse exported analytics and rank content performance with sample sizes"
+    ]
+  ],
+  "youtube": [
+    [
+      "yt_script",
+      "Video concept, hooks, script and retention structure"
+    ],
+    [
+      "yt_title",
+      "Title and thumbnail angle options"
+    ],
+    [
+      "yt_thumbnail_brief",
+      "Thumbnail concept and composition brief"
+    ],
+    [
+      "yt_edit_plan",
+      "Editing decisions, b-roll and pacing plan"
+    ],
+    [
+      "yt_channel_ops",
+      "Channel calendar, metadata and performance review"
+    ]
+  ],
+  "linkedin": [
+    [
+      "li_post",
+      "LinkedIn post drafts in brand voice"
+    ],
+    [
+      "li_comment",
+      "Contextual comment drafts"
+    ],
+    [
+      "li_reply",
+      "Classify and draft replies"
+    ],
+    [
+      "li_profile_audit",
+      "Profile positioning and conversion audit"
+    ],
+    [
+      "li_weekly_plan",
+      "Weekly B2B content and engagement plan"
+    ],
+    [
+      "li_viral_research",
+      "Outlier analysis relative to creator baseline"
+    ]
+  ],
+  "x": [
+    [
+      "x_post",
+      "Single post drafts with character counting"
+    ],
+    [
+      "x_thread",
+      "Thread architecture and post-length validation"
+    ],
+    [
+      "x_reply",
+      "Reply triage and draft responses"
+    ],
+    [
+      "x_comment",
+      "Context-aware comment drafts"
+    ],
+    [
+      "x_profile",
+      "Profile positioning audit"
+    ],
+    [
+      "x_plan",
+      "Weekly publishing plan"
+    ],
+    [
+      "x_viral",
+      "Outlier analysis and format breakdown"
+    ],
+    [
+      "x_repurpose",
+      "Repurpose long-form source into native X posts"
+    ],
+    [
+      "x_analytics",
+      "Analyse analytics exports with sample-size caveats"
+    ]
+  ],
+  "founder": [
+    [
+      "founder_board",
+      "Adversarial business review and decision memo"
+    ],
+    [
+      "founder_marketing",
+      "Marketing strategy and growth plan"
+    ],
+    [
+      "founder_finance",
+      "Unit economics and margin analysis"
+    ],
+    [
+      "founder_consumer",
+      "Structured customer scenario testing; not a substitute for field research"
+    ],
+    [
+      "founder_launch",
+      "Launch readiness and go-to-market plan"
+    ],
+    [
+      "founder_pricing",
+      "Pricing research and scenario modelling"
+    ],
+    [
+      "founder_offer",
+      "Offer design and value proposition"
+    ],
+    [
+      "founder_competitors",
+      "Competitor landscape and positioning"
+    ],
+    [
+      "founder_brand",
+      "Brand strategy and messaging"
+    ],
+    [
+      "founder_ops",
+      "Operating model and workflow analysis"
+    ],
+    [
+      "founder_plan",
+      "Integrated business plan"
+    ]
+  ],
+  "master_skills": [
+    [
+      "video_editing",
+      "Transcript-aware edit decision list, captions, b-roll and FFmpeg job plan"
+    ],
+    [
+      "content_virality",
+      "Outlier research, hook/formula analysis and adaptation to client voice"
+    ],
+    [
+      "website_build",
+      "Plain-language product spec, design direction, implementation plan and QA checklist"
+    ]
+  ],
+  "quality": [
+    [
+      "arena_review",
+      "Structured multi-candidate comparison against a fixed rubric; use only when value justifies extra model cost"
+    ],
+    [
+      "duel_review",
+      "Independent critique, evidence-based rebuttal and revision loop"
+    ]
+  ]
+}

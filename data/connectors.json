@@ -1,0 +1,183 @@
+{
+  "model_providers": [
+    {
+      "id": "openai_compatible",
+      "label": "OpenAI-compatible endpoint",
+      "capabilities": [
+        "text",
+        "json"
+      ],
+      "status": "adapter_available"
+    },
+    {
+      "id": "anthropic",
+      "label": "Anthropic",
+      "capabilities": [
+        "text"
+      ],
+      "status": "adapter_available"
+    },
+    {
+      "id": "google",
+      "label": "Google Gemini",
+      "capabilities": [
+        "text"
+      ],
+      "status": "adapter_available"
+    },
+    {
+      "id": "nvidia_nim",
+      "label": "NVIDIA NIM",
+      "capabilities": [
+        "text",
+        "image",
+        "video",
+        "audio"
+      ],
+      "status": "configure_compatible_endpoint_per_model"
+    },
+    {
+      "id": "minimax",
+      "label": "MiniMax",
+      "capabilities": [
+        "text",
+        "image",
+        "video",
+        "audio"
+      ],
+      "status": "configure_compatible_endpoint_per_model"
+    },
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "capabilities": [
+        "text"
+      ],
+      "status": "configure_compatible_endpoint_per_model"
+    },
+    {
+      "id": "openrouter",
+      "label": "OpenRouter",
+      "capabilities": [
+        "text",
+        "provider_routing"
+      ],
+      "status": "configure_compatible_endpoint"
+    }
+  ],
+  "platform_connectors": [
+    {
+      "id": "meta",
+      "label": "Meta Ads + Instagram + Facebook",
+      "capabilities": [
+        "publishing",
+        "comments",
+        "dm",
+        "ads",
+        "insights"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "tiktok",
+      "label": "TikTok",
+      "capabilities": [
+        "publishing",
+        "comments",
+        "ads",
+        "insights"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "youtube",
+      "label": "YouTube",
+      "capabilities": [
+        "upload",
+        "comments",
+        "analytics"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "linkedin",
+      "label": "LinkedIn",
+      "capabilities": [
+        "publishing",
+        "comments",
+        "analytics"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "x",
+      "label": "X",
+      "capabilities": [
+        "publishing",
+        "replies",
+        "analytics"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "google_ads",
+      "label": "Google Ads",
+      "capabilities": [
+        "campaigns",
+        "reporting"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "hubspot",
+      "label": "HubSpot",
+      "capabilities": [
+        "crm",
+        "email",
+        "automation"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "salesforce",
+      "label": "Salesforce",
+      "capabilities": [
+        "crm"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "wordpress",
+      "label": "WordPress",
+      "capabilities": [
+        "cms_publish"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "shopify",
+      "label": "Shopify",
+      "capabilities": [
+        "commerce",
+        "catalog"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "slack",
+      "label": "Slack",
+      "capabilities": [
+        "notifications"
+      ],
+      "status": "connector_contract_only"
+    },
+    {
+      "id": "google_drive",
+      "label": "Google Drive",
+      "capabilities": [
+        "asset_storage"
+      ],
+      "status": "connector_contract_only"
+    }
+  ]
+}
