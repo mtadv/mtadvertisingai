@@ -148,7 +148,7 @@ Agency OS v1 is done when **all** of the following are true and evidenced:
 6. Session ends → runner deactivates; client retains all local files and a complete activity log.
 
 ### 5.5 Subscription onboarding
-1. Client signs up → chooses a plan (tiered by workspace count / seat count / workflow volume — final tiers are a commercial decision, not a PRD constraint) → enters payment details (Stripe recommended default, §9).
+1. Client signs up (open self-serve signup, no invite required) → creates a workspace → Stripe Checkout opens → client chooses a plan (tiered by workspace count / seat count / workflow volume — final tiers are a commercial decision, not a PRD constraint) → enters payment details → Stripe confirms payment → workspace is provisioned and the client can add BYO keys and submit a brief.
 2. No inference charges from the platform; the client's own provider bills cover model usage.
 3. Trial/pilot path: one pilot client may be on a comped plan, tracked as pilot, converted after sign-off.
 4. Cancellation: export of client assets and audit history; deletion workflow per retention policy.
@@ -194,9 +194,10 @@ Agency OS v1 is done when **all** of the following are true and evidenced:
 - [ ] Trends freshness: research results timestamped; stale evidence flagged.
 
 ### 6.6 Billing & subscription
-- [ ] Plans, subscription lifecycle (trial→active→past_due→cancelled), invoicing, dunning emails, payment method update, cancellation with asset export.
-- [ ] Stripe as default provider (recommended; pending owner confirmation, §9); no platform-side inference charges ever.
-- [ ] Billing separated from provider keys: platform revenue = subscription only.
+- [ ] Open self-serve signup at launch: user signs up → creates workspace → Stripe Checkout → chooses plan → enters payment details → Stripe confirms → workspace provisioned (no invite-only path; no sales-assisted onboarding in v1).
+- [ ] Stripe as billing provider (confirmed); plans, subscription lifecycle (trial→active→past_due→cancelled), invoicing, dunning emails, payment-method update, cancellation with asset export.
+- [ ] Plan management: change plan, update payment method, view invoices and billing history from the workspace billing page.
+- [ ] Billing separated from provider keys: platform revenue = subscription only; no platform-side inference charges ever.
 
 ### 6.7 Adobe on-client-machine track
 - [ ] Explicit, informed, per-session client consent (scope, apps, files, duration, data handling) — captured and stored; cannot start without it.
@@ -233,7 +234,7 @@ Quality-first, no hard dates; each milestone is a gate, not a deadline.
 | **M4 — Full department runtime** | Phase 4 | All 69 roles wired (instructions, skills, permissions, autonomy L0–L4); golden-brief regression suite; full 23-step integrated campaign accepted through every department | Golden briefs pass; quality bar met |
 | **M5a — Live connectors** | Phase 5a | OAuth lifecycle + live smoke tests + approvals + rollback for priority set | All priority connectors `live_verified` |
 | **M5b — Adobe on-client-machine track** (parallel, starts after M1; longest pole) | Phase 5b | Client-side runner; consent/visibility/revocation; real CC desktop apps; version sync + audit; security gate | Security sign-off; supervised client-machine demo completed |
-| **M6 — Commercial launch / pilot** | Phase 6 | Subscription billing (Stripe default), onboarding, SLAs, monitoring/alerts, backups + restore drill, pilot cohort | Pilot client sign-off; KPIs instrumented |
+| **M6 — Commercial launch / pilot** | Phase 6 | Subscription billing via Stripe live at launch, open self-serve signup (no invite), onboarding, SLAs, monitoring/alerts, backups + restore drill, pilot cohort | Stripe live + self-serve signup open at pilot; pilot client sign-off; KPIs instrumented |
 
 Note: Adobe track re-framed 2026-11-19 from "UXP/Express add-in" to **remote execution on the client's own machine in the real desktop apps** — consent, access control, audit and revocation are design requirements, not afterthoughts (see §5.4, §6.7).
 
@@ -261,11 +262,12 @@ Note: Adobe track re-framed 2026-11-19 from "UXP/Express add-in" to **remote exe
 ### 9.1 Open questions for the owner (blocking for referenced milestones)
 1. **Adobe Developer Program account + CC licenses** — required for M5b; who pays and when? (Owner cost.)
 2. **Pilot client identity** — is a pilot client identified? Warm or cold? Needed by M6 planning.
-3. **Billing provider** — Stripe recommended as default; confirm or redirect.
-4. **Postgres hosting at minimal budget** — recommendation: Dockerized Postgres on one small AWS host now, migrate to RDS when revenue allows. Confirm.
-5. **Python version pin** — repo on 3.9.0, brief implies 3.10+; confirm 3.11/3.12 target.
-6. **M1 scope of SSO** — pilot-acceptable identity options (email+MFA first, SSO at M6?).
-7. **Audit/retention policy** — how long are audit logs and client assets retained post-cancellation?
+3. **Billing provider — ANSWERED:** Stripe confirmed as billing provider at launch (see §5.5, §6.6, §7 M6). No longer an open question.
+4. **AWS account access for KMS/SSM/IAM** — does the MT Advertising AWS account exist, who holds admin, and can IAM instance profile / SSM Parameter Store + KMS be provisioned for the control plane? Needed before Phase 0/1 infra work and for secret storage.
+5. **Postgres hosting — ANSWERED:** RDS `db.t4g.micro` from Phase 1 (architect recommendation accepted 2026-11-20, overriding the earlier free-first Dockerized line). Not open.
+6. **Python version pin** — repo on 3.9.0, brief implies 3.10+; confirm 3.11/3.12 target.
+7. **M1 scope of SSO — ANSWERED:** deferred to M6/post-pilot (user confirmed 2026-11-20). M1 = email+password+MFA only. Not open.
+8. **Audit/retention policy** — how long are audit logs and client assets retained post-cancellation?
 
 ### 9.2 Risks
 | Risk | Impact | Mitigation |
@@ -294,6 +296,7 @@ Note: Adobe track re-framed 2026-11-19 from "UXP/Express add-in" to **remote exe
 
 **Rejected alternatives:**
 - **One-campaign pilot before full agency** — rejected by owner; full agency from round one.
+- **Invite-only signup** — rejected; open self-serve signup with Stripe Checkout at launch (§5.5, §6.6).
 - **Single-tenant / per-client deployments** — rejected; true multi-tenancy from day 1.
 - **Platform-managed inference with token markup** — rejected; BYO-key subscription-only.
 - **Export-only Adobe handoff** — rejected; corrected to on-client-machine real CC execution.
@@ -306,7 +309,7 @@ Note: Adobe track re-framed 2026-11-19 from "UXP/Express add-in" to **remote exe
 
 ## 11. Locked decisions register (2026-11-18/19)
 
-1. Full agency from day one (all 69 roles / 14 departments). 2. True multi-tenant SaaS from day 1. 3. BYO API keys, subscription-only; no token resale. 4. AWS, ~$0–100/mo run cost, smallest isolation-preserving footprint. 5. Quality-first, no hard date. 6. Adobe = agents operate real CC desktop apps on the client's machine, with consent/visibility/revocation/audit — not export-only, not API-only. 7. Additional department deferred out of v1. 8. UI LOCKED: friendly, human, white background + black text, ChatGPT-like/mtadv.com, MT Advertising brand; not "AI design" aesthetics. 9. Build team = AI agents. 10. Pilot client identity, Adobe accounts/licenses, Stripe default, RDS-vs-Docker Postgres — open questions (§9.1).
+1. Full agency from day one (all 69 roles / 14 departments). 2. True multi-tenant SaaS from day 1. 3. BYO API keys, subscription-only; no token resale. 4. AWS, ~$0–100/mo run cost, smallest isolation-preserving footprint. 5. Quality-first, no hard date. 6. Adobe = agents operate real CC desktop apps on the client's machine, with consent/visibility/revocation/audit — not export-only, not API-only. 7. Additional department deferred out of v1. 8. UI LOCKED: friendly, human, white background + black text, ChatGPT-like/mtadv.com, MT Advertising brand; not "AI design" aesthetics. 9. Build team = AI agents. 10. Pilot client identity, Adobe accounts/licenses, RDS-vs-Docker Postgres — open questions (§9.1). Stripe default confirmed at launch; invite-only signup rejected in favor of open self-serve signup with Stripe Checkout (§5.5, §6.6, §10).
 
 ---
 

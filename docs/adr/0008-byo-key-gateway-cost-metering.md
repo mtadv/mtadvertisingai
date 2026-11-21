@@ -44,7 +44,7 @@ Risks: tenant blames platform for provider invoice (mitigate: microcopy + export
 
 ## Open questions for human decision
 
-1. **Stripe vs other billing provider** (default recommendation: Stripe — subscription only, meters off) — decision needed before Phase 6; not needed for ADR-0008 code to land.
+1. ~~**Stripe vs other billing provider** (default recommendation: Stripe — subscription only, meters off) — decision needed before Phase 6; not needed for ADR-0008 code to land.~~ — **RESOLVED 2026-11-20: Stripe confirmed as billing provider.** Subscription-only, no token resale. Stripe relationship begins at open self-serve signup (M6/pilot); `usage_ledger` remains metering/visibility evidence for pricing tiers, never a payment meter.
 2. **Default pilot budget**: unlimited (recommended for first friendly tenant with weekly check-ins) or a hard $ ceiling from day 1? (Suggest: set `$25`/mo hard cap default for pilot, raisable by client admin — demonstrates the guardrail works.)
 3. **Which provider carries the agency-operational search research key** (ADR-0009) and its monthly cap (suggest $10).
 4. **Voice**: which provider is the *reference* for the voice adapter in Phase 3 (OpenAI/NIM/ElevenLabs-style, subject to live smoke test)? And is voice in v1's launch bar or fast-follow? (PRD says v1; confirm provider choice so the adapter exists.)

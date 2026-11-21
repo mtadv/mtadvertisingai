@@ -7,6 +7,38 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from .config import DB_PATH
 
+
+def _ensure_column(conn, table: str, column_def: str) -> None:
+    """Idempotently add a column to a table if it does not yet exist.
+
+    Works for SQLite (PRAGMA table_info) and PostgreSQL (information_schema.columns).
+    Safe to call on every Store construction; a missing column means Phase 1 migrations
+    have not run yet against this database.
+    """
+    table_name = table.split()[0] if table.split() else table
+    column_name = column_def.split()[0]
+    try:
+        if str(conn.dialect.name) == "postgresql":
+            result = conn.execute(
+                text(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_name=:t AND column_name=:c LIMIT 1"
+                ),
+                {"t": table_name, "c": column_name},
+            )
+            if result.fetchone():
+                return
+        else:
+            # SQLite and anything else: inspect via PRAGMA.
+            info = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+            if any(row[1] == column_name for row in info):
+                return
+    except Exception:
+        # If we cannot introspect, fail closed rather than silently skip a migration.
+        raise
+    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_def}"))
+
+
 class Store:
     def __init__(self, path: Optional[str] = None):
         self.path = path or DB_PATH
@@ -39,11 +71,27 @@ class Store:
             "CREATE TABLE IF NOT EXISTS artifacts (id TEXT PRIMARY KEY, workspace_id TEXT, client_id TEXT, workflow_id TEXT, task_id TEXT, kind TEXT, title TEXT, content_json TEXT, version INTEGER DEFAULT 1, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
             "CREATE TABLE IF NOT EXISTS clients (id TEXT PRIMARY KEY, workspace_id TEXT, name TEXT, brand_context_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
             "CREATE TABLE IF NOT EXISTS client_context_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id TEXT, workspace_id TEXT, version INTEGER, name TEXT, brand_context_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(client_id, workspace_id, version))",
-            "CREATE TABLE IF NOT EXISTS media_jobs (id TEXT PRIMARY KEY, workspace_id TEXT, client_id TEXT, workflow_id TEXT, task_id TEXT, provider_id TEXT, modality TEXT, prompt TEXT, request_json TEXT, status TEXT, external_job_id TEXT, result_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+            "CREATE TABLE IF NOT EXISTS media_jobs (id TEXT PRIMARY KEY, workspace_id TEXT, client_id TEXT, workflow_id TEXT, task_id TEXT, provider_id TEXT, modality TEXT, prompt TEXT, request_json TEXT, status TEXT, external_job_id TEXT, result_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+            # ---- Phase 1 identity & tenancy ----
+            "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL, email_normalized TEXT NOT NULL UNIQUE, name TEXT, password_hash TEXT, email_verified_at TEXT, status TEXT NOT NULL DEFAULT 'invited', is_agency_admin INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, last_login_at TEXT)",
+            "CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT UNIQUE, owner_user_id TEXT, stripe_customer_id TEXT, stripe_subscription_id TEXT, plan TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE TABLE IF NOT EXISTS memberships (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('agency_admin','agency_operator','workspace_admin','workspace_member','client_approver')), status TEXT NOT NULL DEFAULT 'active', invited_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(workspace_id, user_id))",
+            "CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, accepted_at TEXT, invited_by TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, workspace_id TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL, idle_expires_at TEXT, ip TEXT, user_agent TEXT, revoked_at TEXT, revoked_reason TEXT)",
+            "CREATE TABLE IF NOT EXISTS mfa_enrollments (user_id TEXT PRIMARY KEY, totp_secret TEXT NOT NULL, confirmed_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, last_used_at TEXT)",
+            "CREATE TABLE IF NOT EXISTS mfa_recovery_codes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, code_hash TEXT NOT NULL, used_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE TABLE IF NOT EXISTS email_verifications (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, expires_at TEXT NOT NULL, consumed_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+            "CREATE TABLE IF NOT EXISTS vault_salt (id INTEGER PRIMARY KEY CHECK(id=1), salt_b64 TEXT NOT NULL)",
         ]
         with self.sync_engine.begin() as conn:
             for stmt in statements:
                 conn.execute(text(stmt))
+
+            # Idempotent migration: add workspace_id to approvals/workflow_steps if missing.
+            # Older databases (created before Phase 1) lack this column; every tenant-owned
+            # table must carry workspace_id before RLS-style filtering can be enforced.
+            _ensure_column(conn, "approvals", "workspace_id TEXT")
+            _ensure_column(conn, "workflow_steps", "workspace_id TEXT")
 
     async def event(self, workspace_id, actor, event_type, payload):
         import json
@@ -428,3 +476,236 @@ class Store:
             )
             rows = result.fetchall()
             return [{**dict(row._mapping), 'brand_context': json.loads(row._mapping['brand_context_json'])} for row in rows]
+
+    # ------------------------------------------------------------------
+    # Phase 1 identity & tenancy CRUD
+    # ------------------------------------------------------------------
+
+    async def get_vault_salt(self):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT salt_b64 FROM vault_salt WHERE id=1"))
+            row = result.fetchone()
+            return row[0] if row else None
+
+    async def set_vault_salt(self, salt_b64: str):
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO vault_salt(id, salt_b64) VALUES(1, :s) ON CONFLICT(id) DO UPDATE SET salt_b64=excluded.salt_b64"),
+                {"s": salt_b64},
+            )
+            await session.commit()
+
+    async def create_user(self, user):
+        import json
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO users(id,email,email_normalized,name,password_hash,email_verified_at,status,is_agency_admin) "
+                     "VALUES(:id,:e,:en,:n,:ph,:ev,:st,:a)"),
+                {"id": user['id'], "e": user['email'], "en": user.get('email_normalized', user['email']).lower(),
+                 "n": user.get('name'), "ph": user.get('password_hash'), "ev": user.get('email_verified_at'),
+                 "st": user.get('status', 'invited'), "a": 1 if user.get('is_agency_admin') else 0},
+            )
+            await session.commit()
+        return await self.get_user_by_email(user['email'])
+
+    async def get_user_by_email(self, email: str):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT * FROM users WHERE email_normalized=:en"), {"en": email.lower()})
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def get_user_by_id(self, user_id: str):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT * FROM users WHERE id=:id"), {"id": user_id})
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def update_user(self, user_id: str, fields: dict):
+        import json
+        sets = []
+        params = {"id": user_id}
+        for k, v in fields.items():
+            if k in ("email", "email_normalized", "name", "password_hash", "email_verified_at", "status", "is_agency_admin", "last_login_at", "updated_at"):
+                col = k
+                if col in ("email", "email_normalized"):
+                    sets.append(f"{col}=:{k}")
+                    params[k] = v.lower() if isinstance(v, str) else v
+                else:
+                    sets.append(f"{col}=:{k}")
+                    params[k] = v
+        if not sets:
+            return await self.get_user_by_id(user_id)
+        params_sql = ", ".join(sets)
+        sql = f"UPDATE users SET {params_sql} WHERE id=:id"
+        async with self.async_session() as session:
+            await session.execute(text(sql), params)
+            await session.commit()
+        return await self.get_user_by_id(user_id)
+
+    async def create_workspace(self, workspace):
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO workspaces(id,name,slug,owner_user_id,stripe_customer_id,stripe_subscription_id,plan,status) "
+                     "VALUES(:id,:n,:s,:o,:scid,:ssid,:p,:st)"),
+                {"id": workspace['id'], "n": workspace['name'], "s": workspace.get('slug'),
+                 "o": workspace.get('owner_user_id'), "scid": workspace.get('stripe_customer_id'),
+                 "ssid": workspace.get('stripe_subscription_id'), "p": workspace.get('plan'),
+                 "st": workspace.get('status', 'pending')},
+            )
+            await session.commit()
+        if workspace.get('slug'):
+            return await self.get_workspace_by_slug(workspace['slug'])
+        return None
+
+    async def get_workspace_by_slug(self, slug: str):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT * FROM workspaces WHERE slug=:s"), {"s": slug})
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def list_workspaces_for_user(self, user_id: str):
+        async with self.async_session() as session:
+            result = await session.execute(
+                text("SELECT w.* FROM workspaces w JOIN memberships m ON m.workspace_id=w.id WHERE m.user_id=:u"),
+                {"u": user_id},
+            )
+            return [dict(r._mapping) for r in result.fetchall()]
+
+    async def add_workspace_member(self, workspace_id: str, user_id: str, role: str, invited_by: str = None, status: str = "active"):
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO memberships(workspace_id,user_id,role,status,invited_by) VALUES(:w,:u,:r,:s,:ib)"),
+                {"w": workspace_id, "u": user_id, "r": role, "s": status, "ib": invited_by},
+            )
+            await session.commit()
+        return await self.get_workspace_member(workspace_id, user_id)
+
+    async def get_workspace_member(self, workspace_id: str, user_id: str):
+        async with self.async_session() as session:
+            result = await session.execute(
+                text("SELECT * FROM memberships WHERE workspace_id=:w AND user_id=:u"),
+                {"w": workspace_id, "u": user_id},
+            )
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def list_workspace_members(self, workspace_id: str):
+        async with self.async_session() as session:
+            result = await session.execute(
+                text("SELECT * FROM memberships WHERE workspace_id=:w ORDER BY created_at"), {"w": workspace_id}
+            )
+            return [dict(r._mapping) for r in result.fetchall()]
+
+    async def create_invite(self, invite):
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO invites(id,workspace_id,email,role,token_hash,expires_at,invited_by) "
+                     "VALUES(:i,:w,:e,:r,:t,:x,:ib)"),
+                {"i": invite['id'], "w": invite['workspace_id'], "e": invite['email'], "r": invite['role'],
+                 "t": invite['token_hash'], "x": invite['expires_at'], "ib": invite.get('invited_by')},
+            )
+            await session.commit()
+        return await self.get_invite_by_token_hash(invite['token_hash'])
+
+    async def get_invite_by_token_hash(self, token_hash: str):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT * FROM invites WHERE token_hash=:t"), {"t": token_hash})
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def accept_invite(self, token_hash: str, user_id: str):
+        import datetime
+        async with self.async_session() as session:
+            now = datetime.datetime.utcnow().isoformat()
+            res = await session.execute(
+                text("UPDATE invites SET status='accepted', accepted_by_user_id=:u, accepted_at=:a "
+                     "WHERE token_hash=:t AND status='pending' AND expires_at > :x"),
+                {"u": user_id, "a": now, "t": token_hash, "x": now},
+            )
+            await session.commit()
+            if res.rowcount != 1:
+                return None
+            invite = await self.get_invite_by_token_hash(token_hash)
+            return invite
+
+    async def create_session(self, session_data):
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO sessions(id,user_id,token_hash,workspace_id,expires_at,idle_expires_at,ip,user_agent) "
+                     "VALUES(:id,:u,:th,:w,:e,:ie,:ip,:ua)"),
+                {"id": session_data['id'], "u": session_data['user_id'], "th": session_data['token_hash'],
+                 "w": session_data.get('workspace_id'), "e": session_data['expires_at'],
+                 "ie": session_data.get('idle_expires_at'), "ip": session_data.get('ip'),
+                 "ua": session_data.get('user_agent')},
+            )
+            await session.commit()
+        return await self.get_session_by_id(session_data['id'])
+
+    async def get_session_by_id(self, sid: str):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT * FROM sessions WHERE id=:id"), {"id": sid})
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def revoke_session(self, sid: str, reason: str = None):
+        import datetime
+        async with self.async_session() as session:
+            await session.execute(
+                text("UPDATE sessions SET revoked_at=:r, revoked_reason=:rr WHERE id=:id"),
+                {"r": datetime.datetime.utcnow().isoformat(), "rr": reason, "id": sid},
+            )
+            await session.commit()
+
+    async def list_active_sessions(self, user_id: str):
+        import datetime
+        now = datetime.datetime.utcnow().isoformat()
+        async with self.async_session() as session:
+            result = await session.execute(
+                text("SELECT * FROM sessions WHERE user_id=:u AND revoked_at IS NULL AND expires_at > :n ORDER BY created_at DESC"),
+                {"u": user_id, "n": now},
+            )
+            return [dict(r._mapping) for r in result.fetchall()]
+
+    async def set_mfa(self, user_id: str, totp_secret: str, confirmed_at: str = None, recovery_codes: list = None):
+        import json
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO mfa_enrollments(user_id,totp_secret,confirmed_at) VALUES(:u,:s,:c) "
+                     "ON CONFLICT(user_id) DO UPDATE SET totp_secret=excluded.totp_secret, confirmed_at=excluded.confirmed_at"),
+                {"u": user_id, "s": totp_secret, "c": confirmed_at},
+            )
+            if recovery_codes:
+                await session.execute(text("DELETE FROM mfa_recovery_codes WHERE user_id=:u"), {"u": user_id})
+                for code_hash in recovery_codes:
+                    await session.execute(
+                        text("INSERT INTO mfa_recovery_codes(id,user_id,code_hash) VALUES(:id,:u,:c)"),
+                        {"id": f"rc_{user_id}_{code_hash[:8]}", "u": user_id, "c": code_hash},
+                    )
+            await session.commit()
+        return await self.get_mfa(user_id)
+
+    async def get_mfa(self, user_id: str):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT * FROM mfa_enrollments WHERE user_id=:u"), {"u": user_id})
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def create_email_verification(self, verification):
+        async with self.async_session() as session:
+            await session.execute(
+                text("INSERT INTO email_verifications(id,user_id,token_hash,expires_at) VALUES(:i,:u,:t,:x)"),
+                {"i": verification['id'], "u": verification['user_id'], "t": verification['token_hash'],
+                 "x": verification['expires_at']},
+            )
+            await session.commit()
+
+    async def consume_email_verification(self, token_hash: str):
+        import datetime
+        now = datetime.datetime.utcnow().isoformat()
+        async with self.async_session() as session:
+            res = await session.execute(
+                text("UPDATE email_verifications SET consumed_at=:c WHERE token_hash=:t AND consumed_at IS NULL AND expires_at > :x"),
+                {"c": now, "t": token_hash, "x": now},
+            )
+            await session.commit()
+            return res.rowcount == 1

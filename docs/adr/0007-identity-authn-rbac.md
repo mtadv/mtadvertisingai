@@ -41,7 +41,7 @@ Personas (PRD §2): (P1) client marketing lead — buyer/user, workspace-scoped;
 
 ### Authentication flow
 
-1. **Email + password.** Signup is **invite-only** (agency_admin or workspace_admin creates/invites; no public self-signup in v1 — SaaS self-serve signup is a later commercial decision tied to Stripe, open question). First-login forces password set from emailed single-use token (48 h TTL).
+1. **Email + password.** Signup is **open self-serve at launch** (any visitor can sign up with email + password → Stripe Checkout → on payment success, a workspace is provisioned and the signer becomes `workspace_admin` of that new workspace). First-login forces password set from emailed single-use token (48 h TTL). Invite-only was rejected; open signup with Stripe is the commercial front door from M6/pilot.
 2. **Session cookie**: `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=1209600` — `Lax` (not `Strict`) so approval links from an email client work top-level navigation; mutating routes additionally require a custom header (`X-Requested-With: agencyos` or per-session CSRF token via double-submit cookie) — implement the double-submit token (cheap, stateless-ish) to also satisfy same-site edge cases.
 3. **Rate limiting & lockout**: 5 failed logins / 10 min / email+IP → 15-min lockout + audit event + notification email on lockout and on successful login from a new IP. Login endpoints are the only rate-limited ones in v1; API rate limiting beyond this is post-pilot (ADR-0008 budgets cover spend abuse).
 4. **MFA (TOTP, RFC 6238)**: mandatory for `agency_admin` and `agency_operator` (they see across tenants) — enrolled at first login, enforced server-side; recommended-not-required for `workspace_admin` in v1, required from Phase 6 (commercial launch gate: all admins MFA). `client_approver`: MFA off — friction kills approvals; their risk profile is single-workspace, decide-only, and their decisions are reversible-by-note (they cannot execute external actions — approval ≠ action, PRD principle).
@@ -72,7 +72,7 @@ Login, invite, reset, sessions list, and the approver inbox are white-background
 
 Positive: real perimeter — invites, hashed passwords, revocable sessions, MFA where it matters, rate limits, audit on every auth event; kills the open token-mint and `dev-token` bypass (Phase 1 security gate); honest 404s close the existence-oracle; client approver flow becomes viable for non-technical users without weakening anything; SSO is a later additive step, not a rework.
 
-Negative / costs: email delivery dependency for invites/resets (SES, ~free at this volume — but **must be verified** in pilot or approvals stall: monitor bounce rate); sessions table grows (prune revoked/expired rows nightly, trivial); argon2 adds ~100 ms per login (fine); support burden of "lost laptop → revoke sessions" is a feature, documented; invite-only signup slows self-serve growth (deliberate for v1).
+Negative / costs: email delivery dependency for invites/resets/password resets (SES, ~free at this volume — **must be verified** in pilot or approvals stall: monitor bounce rate); sessions table grows (prune revoked/expired rows nightly, trivial); argon2 adds ~100 ms per login (fine); support burden of "lost laptop → revoke sessions" is a feature, documented; open self-serve signup increases support/fraud surface vs invite-only (mitigate: rate-limit signup, email verification before Stripe, Stripe handles payment risk).
 
 Risks: invite emails spam-foldered (mitigate: SPF/DKIM on the sending domain, plain-text + HTML, human sender name); session fixation via ID in login (mitigate: new session ID on login, standard); break-glass abuse by operators (mitigate: dual audit + after-the-fact client notification + monthly review); MFA recovery path becomes the weakest link (mitigate: recovery codes issued at enrollment, stored hashed, single-use; recovery requires two agency admins).
 
@@ -86,14 +86,15 @@ Risks: invite emails spam-foldered (mitigate: SPF/DKIM on the sending domain, pl
 
 ## Open questions for human decision
 
-1. **Self-serve signup**: invite-only (recommended v1) or open signup with Stripe checkout at launch? (Ties to billing/Stripe decision.)
+1. ~~**Self-serve signup**: invite-only or open signup with Stripe checkout at launch?~~ — **RESOLVED 2026-11-20: open self-serve signup with Stripe Checkout at launch.** Signup → Stripe Checkout → on payment success, workspace provisioned, signer = workspace_admin. Email verification before Stripe; Stripe handles payment risk.
 2. **argon2id vs bcrypt**: approve argon2id + drop passlib (recommended)?
 3. **Client approver auth**: password (uniform) vs single-workspace **magic link** (email, 15-min TTL, one-click decide view)? (Recommendation: magic link as *additional* option for approvers who don't want a password; uniform RBAC either way.)
 4. **MFA for workspace_admins**: required at launch, or recommended-then-mandatory at Phase 6? (Recommendation: mandatory at Phase 6, TOTP enrollment prompted but optional before.)
-5. **SMTP/SES sending identity** (which domain — mtadv.com? a dedicated `mail.` subdomain?) and who administers it; without this, invites fail silently.
-6. **Break-glass disclosure**: must clients be notified after operator access (recommended yes, with reason + duration), and is there any client segment (regulated) for whom break-glass is forbidden entirely (then those tenants get operator-free mode)?
-7. **Session absolute expiry**: 14 days ok? (30 days = friendlier, 7 days = stricter; pick.)
-8. **Passwordless/magic-link for workspace admins too**, or operators must have password+MFA always (recommended operators password+MFA, no exception)?
+5. **SSO scope for M1**: **deferred to M6/post-pilot** (user confirmed 2026-11-20). M1 = email+password+MFA only. OIDC/Google Workspace SSO added later; `identities(user_id, issuer, subject)` table stays reserved in the data model.
+6. **SMTP/SES sending identity** (which domain — mtadv.com? a dedicated `mail.` subdomain?) and who administers it; without this, invites/password resets fail silently.
+7. **Break-glass disclosure**: must clients be notified after operator access (recommended yes, with reason + duration), and is there any client segment (regulated) for whom break-glass is forbidden entirely (then those tenants get operator-free mode)?
+8. **Session absolute expiry**: 14 days ok? (30 days = friendlier, 7 days = stricter; pick.)
+9. **Passwordless/magic-link for workspace admins too**, or operators must have password+MFA always (recommended operators password+MFA, no exception)?
 
 ## Out of scope (v1)
 

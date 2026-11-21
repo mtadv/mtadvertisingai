@@ -1,7 +1,7 @@
 # ADR-0003: Persistence migration — SQLite → PostgreSQL (data-preserving, reversible)
 
 - Status: Proposed (2026-11-19). Design record only — nothing in this ADR is implemented.
-- **USER DECISION (2026-11-19, "go with your recommendation" re: free-first):** Start **free-first — Dockerized PostgreSQL on the same app host**; migrate to **RDS on the first paying client**. The RDS-from-Phase-1 recommendation below is overruled per user budget preference; the trade-off (manual backups, single point of failure, no PITR until migration) is accepted consciously and must be mitigated at cutover: automate `pg_dump` to S3 nightly + a rehearsed restore before the first real client's data lands. Revisit this ADR at the first paying-client milestone.
+- **USER DECISION (2026-11-20):** **RDS `db.t4g.micro` from Phase 1** (architect recommendation accepted). Dockerized-PG free-first is NOT selected. Overrides the 2026-11-19 "free-first" line in this same header. Total footprint ≈ $30–45/mo per ADR-0001, inside the locked ~$0–100/mo cap. Automated daily backups + PITR remove an ops-failure class the AI-agent-only team has no human SRE to absorb. Revisit only at scale (Multi-AZ/read replicas/post-pilot).
 - Deciders: user (hosting/budget locked: AWS, ~$0–100/mo; isolation non-negotiable); solution-architect (author).
 - Date: 2026-11-19
 - Related: ADR-0001 (topology), ADR-0002 (isolation + `workspace_id` on `approvals`/`workflow_steps`), ADR-0004 (KMS), ADR-0006 (durable queue tables land in the same Alembic chain)
@@ -62,9 +62,7 @@ The task framing named "drizzle/alembic/sqlite3→psycopg" as candidates. Drizzl
 | Fit with ADR-0004 | N/A | Secrets Manager can rotate the PG master password automatically (nice synergy) |
 | Fit with $0–100/mo cap | Strongest | Comfortably within (leaves ~$80/mo headroom) |
 
-**Architect recommendation: Option B — RDS `db.t4g.micro` from Phase 1** (overruled by user 2026-11-19 — see Status header; Option A approved as free-first, revisit at first paying client). Original rationale below, preserved: (i.e., as soon as any non-development data exists), because: (1) quality-first is a locked decision and data loss/corruption is the worst unrecoverable failure for client campaign data; (2) the team is AI agents with no human SRE — automated backups + PITR remove an entire class of ops failure we have no human to absorb; (3) it is still inside the locked budget (total footprint ≈ $30–45/mo, shown in ADR-0001); (4) Dockerized Postgres remains documented and supported (the `AGENCY_DATABASE_URL` design makes the switch a one-line change; if the user insists on the plan's Dockerized recommendation to save the ~$15/mo, we accept it with the explicit residual risk: manual backups, single-point failure, and a mandatory restore-drill before any pilot client data is stored).
-
-This is a recommendation, not a fait accompli — **confirm explicitly** (open question 1).
+**Selected option: B — RDS `db.t4g.micro` from Phase 1** (user confirmed 2026-11-20, overriding the 2026-11-19 free-first line). Rationale preserved: quality-first is a locked decision; the team is AI agents with no human SRE, so automated backups + PITR remove an entire class of ops failure; total footprint ≈ $30–45/mo per ADR-0001, inside the locked ~$0–100/mo cap. Dockerized Postgres remains documented (the `AGENCY_DATABASE_URL` design makes a future switch to RDS from Docker, or vice versa, a one-line config change).
 
 ## Consequences
 
@@ -95,7 +93,7 @@ Risks:
 
 ## Open questions for human decision
 
-1. ~~RDS vs Dockerized Postgres~~ — **RESOLVED 2026-11-19: user chose free-first Dockerized Postgres on the app host; migrate to RDS at first paying client.**
+1. ~~RDS vs Dockerized Postgres~~ — **RESOLVED 2026-11-20: user confirmed RDS `db.t4g.micro` from Phase 1** (architect recommendation accepted).
 2. **Timing**: migrate in Phase 0 (before any user-facing work) or at Phase 1 gate? Recommend **Phase 0** — it de-risks everything downstream and costs an afternoon.
 3. **Backup retention**: 7-day RDS automated + monthly S3 snapshot kept 12 months? Confirm.
 4. **Who runs the cutover** (recommend: devops-sre + technical-lead agent with you on standby), and is a "maintenance freeze" communication needed for the (non-existent) user base during rehearsal? (Recommend: rehearsal on laptop/dev RDS instance first; real cutover is trivial.)
