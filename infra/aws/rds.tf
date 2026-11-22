@@ -10,7 +10,7 @@ resource "aws_db_subnet_group" "agency_os" {
 # No 0.0.0.0/0 ingress ever.
 resource "aws_security_group" "agency_os_rds" {
   name        = "agency-os-rds"
-  description = "Agency OS RDS Postgres — inbound from app SG only"
+  description = "Agency OS RDS Postgres inbound from app SG only"
   vpc_id      = var.vpc_id
 
   ingress {
