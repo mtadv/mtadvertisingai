@@ -22,20 +22,41 @@ resource "aws_secretsmanager_secret" "master_encryption_key" {
 
 resource "aws_secretsmanager_secret_version" "master_encryption_key" {
   secret_id     = aws_secretsmanager_secret.master_encryption_key.id
-  secret_string = tls_private_key.master_encryption_key.private_key_pem
+  secret_string = random_password.fernet_key.result
 }
 
-# 32-byte urlsafe-b64 Fernet key derived from the private key material.
-locals {
-  master_encryption_key_b64 = base64encode(tls_private_key.master_encryption_key.private_key_pem)
+# 32-byte urlsafe-b64 Fernet key (44 chars) — valid input for cryptography.fernet.Fernet.
+resource "random_password" "fernet_key" {
+  length  = 44
+  special = false
+  upper   = true
+  lower   = true
+  number  = true
+
+  keepers = {
+    secret = aws_secretsmanager_secret.master_encryption_key.id
+  }
 }
 
-resource "tls_private_key" "master_encryption_key" {
+resource "tls_private_key" "jwt_secret" {
   algorithm = "RSA"
   rsa_bits  = 4096
 }
 
-# SSM SecureString parameters — app reads these at startup, never logs them.
+resource "aws_ssm_parameter" "session_secret" {
+  name  = "/agency-os/${var.environment}/session-secret"
+  type  = "SecureString"
+  value = tls_private_key.jwt_secret.private_key_pem
+  key_id = aws_kms_key.agency_os.id
+
+  tags = merge(var.common_tags, { Name = "agency-os-session-secret" })
+}
+
+resource "tls_private_key" "session_secret" {
+  algorithm = "RSA"
+  rsa_bits  = 4096
+}
+
 resource "aws_ssm_parameter" "database_url" {
   name  = "/agency-os/${var.environment}/database-url"
   type  = "SecureString"
@@ -54,29 +75,10 @@ resource "aws_ssm_parameter" "jwt_secret" {
   tags = merge(var.common_tags, { Name = "agency-os-jwt-secret" })
 }
 
-resource "tls_private_key" "jwt_secret" {
-  algorithm = "RSA"
-  rsa_bits  = 4096
-}
-
-resource "aws_ssm_parameter" "session_secret" {
-  name  = "/agency-os/${var.environment}/session-secret"
-  type  = "SecureString"
-  value = tls_private_key.session_secret.private_key_pem
-  key_id = aws_kms_key.agency_os.id
-
-  tags = merge(var.common_tags, { Name = "agency-os-session-secret" })
-}
-
-resource "tls_private_key" "session_secret" {
-  algorithm = "RSA"
-  rsa_bits  = 4096
-}
-
 resource "aws_ssm_parameter" "master_encryption_key_ref" {
   name  = "/agency-os/${var.environment}/master-encryption-key"
   type  = "SecureString"
-  value = aws_secretsmanager_secret_version.master_encryption_key.secret_string
+  value = random_password.fernet_key.result
   key_id = aws_kms_key.agency_os.id
 
   tags = merge(var.common_tags, { Name = "agency-os-master-encryption-key-ssm" })

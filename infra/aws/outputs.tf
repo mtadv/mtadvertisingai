@@ -17,7 +17,7 @@ output "kms_key_id" {
 output "secrets_manager_db_password_arn" {
   value     = aws_secretsmanager_secret.db_master_password.arn
   sensitive = true
-  description = "ARN of the DB master password secret (scope IAM to this)"
+  description = "ARN of the DB master password secret"
 }
 
 output "secrets_manager_master_key_arn" {
@@ -34,12 +34,12 @@ output "ssm_parameter_names" {
     aws_ssm_parameter.master_encryption_key_ref.name,
   ]
   sensitive = true
-  description = "Names of SSM SecureString parameters (values are secret)"
+  description = "Names of SSM SecureString parameters"
 }
 
 output "app_role_arn" {
   value       = aws_iam_role.agency_os_app.arn
-  description = "ARN of the app task role — attach to your ECS task/EC2 instance profile"
+  description = "ARN of the app task role"
 }
 
 output "assets_bucket_name" {
