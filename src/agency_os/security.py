@@ -101,6 +101,7 @@ import secrets
 import struct
 import time
 from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Optional
 
 try:  # pragma: no cover - exercised implicitly by the tests
@@ -162,6 +163,15 @@ __all__ = [
     "derive_fernet_key",
     "generate_vault_salt",
     "get_vault",
+    # sessions / principal
+    "SESSION_COOKIE_NAME",
+    "SESSION_ABSOLUTE_TTL_SECONDS",
+    "SESSION_IDLE_TTL_SECONDS",
+    "new_session_token",
+    "hash_session_token",
+    "Principal",
+    "role_at_least",
+    "roles_for",
     # roles / errors
     "ROLES",
     "ROLE_RANK",
@@ -879,3 +889,51 @@ def get_vault(store: Any | None = None) -> SecretVault:
         ) from exc
 
     return _VAULT_INSTANCE
+
+
+# --------------------------------------------------------------------------
+# Session tokens (opaque, server-side) and principal model
+# --------------------------------------------------------------------------
+
+SESSION_COOKIE_NAME = "agency_session"
+SESSION_ABSOLUTE_TTL_SECONDS = 14 * 24 * 60 * 60
+SESSION_IDLE_TTL_SECONDS = 12 * 60 * 60
+
+
+def new_session_token() -> str:
+    """32 random bytes, base64url without padding. The only place the raw token exists
+    is the return value and the Set-Cookie header."""
+    return base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
+
+
+def hash_session_token(token: str) -> str:
+    """hex(sha256(token)) — the value stored in sessions.token_hash."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class Principal:
+    """Built by require_session from the database on every request.
+
+    Never constructed from a JWT payload, never cached across requests, never accepted
+    from a client-supplied object.
+    """
+    user_id: str
+    email: str
+    status: str                 # 'active' | 'invited' | 'disabled' | 'locked'
+    mfa_enrolled: bool
+    workspace_id: str | None    # None until the user selects/enters a workspace
+    roles: tuple[str, ...]      # roles *within* workspace_id
+    session_id: str | None      # 'sid'; None for first-party API-key callers (none exist in v1)
+    is_agency_staff: bool       # True for agency_admin / agency_operator
+
+
+def role_at_least(role: str, min_role: str) -> bool:
+    """Pure ordering over ROLE_RANK. client_approver is lowest on purpose."""
+    return ROLE_RANK.get(role, 0) >= ROLE_RANK.get(min_role, 0)
+
+
+def roles_for(principal: Principal, workspace_id: str) -> tuple[str, ...]:
+    """Adapter when a principal legitimately acts on a workspace other than
+    principal.workspace_id (agency_operator break-glass path only)."""
+    return principal.roles

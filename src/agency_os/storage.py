@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Optional
+from datetime import datetime, timedelta
 from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from .config import DB_PATH
@@ -596,6 +597,23 @@ class Store:
             )
             return [dict(r._mapping) for r in result.fetchall()]
 
+    async def list_workspace_members_for_user(self, user_id: str):
+        async with self.async_session() as session:
+            result = await session.execute(
+                text("SELECT * FROM memberships WHERE user_id=:u ORDER BY created_at"), {"u": user_id}
+            )
+            return [dict(r._mapping) for r in result.fetchall()]
+
+    async def touch_session(self, sid: str):
+        import datetime
+        now = datetime.datetime.utcnow().isoformat()
+        async with self.async_session() as session:
+            await session.execute(
+                text("UPDATE sessions SET last_seen_at=:n, idle_expires_at=:ie WHERE id=:id"),
+                {"n": now, "ie": (datetime.datetime.utcnow() + timedelta(seconds=SESSION_IDLE_TTL_SECONDS)).isoformat(), "id": sid},
+            )
+            await session.commit()
+
     async def create_invite(self, invite):
         async with self.async_session() as session:
             await session.execute(
@@ -644,6 +662,12 @@ class Store:
     async def get_session_by_id(self, sid: str):
         async with self.async_session() as session:
             result = await session.execute(text("SELECT * FROM sessions WHERE id=:id"), {"id": sid})
+            row = result.fetchone()
+            return dict(row._mapping) if row else None
+
+    async def get_session_by_hash(self, token_hash: str):
+        async with self.async_session() as session:
+            result = await session.execute(text("SELECT * FROM sessions WHERE token_hash=:t"), {"t": token_hash})
             row = result.fetchone()
             return dict(row._mapping) if row else None
 
