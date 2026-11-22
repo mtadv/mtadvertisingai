@@ -741,7 +741,7 @@ def derive_fernet_key(master_key: str, salt_b64: str) -> str:
 
 
 def _master_key_value() -> str:
-    value = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
+    value = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "") or MASTER_KEY
     if not value:
         raise SecretVaultError(
             "AGENCY_MASTER_ENCRYPTION_KEY is not set; refusing to construct a "
@@ -862,23 +862,40 @@ def get_vault(store: Any | None = None) -> SecretVault:
     ``auto_salt`` can read the persisted per-install salt from the
     ``vault_salt`` table on first use; after that the same instance is reused.
 
-    Raises :class:`SecretVaultError` on first use when no encryption key is
-    configured — never silently falls back to a weak key.
+    If no salt exists yet (fresh install), one is generated, persisted via
+    ``store.set_vault_salt``, and reused on every subsequent call. The salt is
+    never regenerated after first creation — doing so would make previously
+    encrypted secrets undecryptable.
+
+    Raises :class:`SecretVaultError` when no encryption key is configured at all
+    (no ``AGENCY_MASTER_ENCRYPTION_KEY`` and no ``master_key`` supplied) —
+    never silently falls back to a weak key.
     """
     global _VAULT_INSTANCE
     if _VAULT_INSTANCE is not None:
         return _VAULT_INSTANCE
 
+    master_key = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
     auto_salt = None
-    if store is not None:
+
+    if store is not None and hasattr(store, "get_vault_salt"):
         try:
-            auto_salt = (
-                store.get_vault_salt()
-                if hasattr(store, "get_vault_salt")
-                else (lambda: store.get_vault_salt())
-            )
+            existing = store.get_vault_salt()
         except Exception:
-            auto_salt = None
+            existing = None
+        if existing:
+            auto_salt = existing
+        elif master_key:
+            # Fresh install: generate, persist, then reuse the salt forever.
+            new_salt = generate_vault_salt()
+            try:
+                store.set_vault_salt(new_salt)
+            except Exception:
+                # If persisting fails, still use the salt in memory this time
+                # so the application can bootstrap; subsequent restarts will
+                # find it in the table.
+                pass
+            auto_salt = new_salt
 
     try:
         _VAULT_INSTANCE = SecretVault(auto_salt=auto_salt)

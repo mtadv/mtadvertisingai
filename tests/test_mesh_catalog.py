@@ -51,7 +51,8 @@ def test_campaign_waits_for_client_approval_and_is_not_rerun(tmp_path):
                 text='{"deliverable":{},"assumptions":[],"evidence":[],"risks":[],"handoff_requirements":[],"quality_checks":[]}',
                 provider='test', model='test-model')
 
-    security.MASTER_KEY=Fernet.generate_key().decode()
+    import os
+    os.environ["AGENCY_MASTER_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
     async def main():
         s=Store(str(tmp_path/'db.sqlite'))
         await s.save_client({'id':'c1','workspace_id':'w','name':'Acme','brand_context':{}})
