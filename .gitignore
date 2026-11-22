@@ -45,6 +45,12 @@ Thumbs.db
 # Logs
 *.log
 
+# Terraform state and provider binaries
+.terraform/
+*.tfstate
+*.tfstate.backup
+terraform.tfvars
+
 # Local editor settings
 .idea/
 .vscode/
