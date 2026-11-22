@@ -1,6 +1,9 @@
 import re
 
-with open('/Volumes/MTNEW/mtaiagency/web/index.html', 'r') as f:
+from pathlib import Path
+
+html_path = Path(__file__).resolve().parent / 'web' / 'index.html'
+with open(html_path, 'r') as f:
     html = f.read()
 
 # 1. Check if all nav buttons have the correct data-view attributes
