@@ -27,15 +27,11 @@ resource "aws_secretsmanager_secret_version" "master_encryption_key" {
 
 # 32-byte urlsafe-b64 Fernet key (44 chars) — valid input for cryptography.fernet.Fernet.
 resource "random_password" "fernet_key" {
-  length  = 44
-  special = false
-  upper   = true
-  lower   = true
-  number  = true
-
-  keepers = {
-    secret = aws_secretsmanager_secret.master_encryption_key.id
-  }
+  length   = 44
+  special  = false
+  upper    = true
+  lower    = true
+  numeric  = true
 }
 
 resource "tls_private_key" "jwt_secret" {

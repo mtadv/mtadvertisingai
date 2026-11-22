@@ -3,13 +3,9 @@
 resource "aws_kms_key" "agency_os" {
   description             = "Agency OS platform key — RDS storage/backups, SSM SecureString, Secrets Manager"
   deletion_window_in_days = 30
-  deletion_pending        = false # never auto-destroy; requires explicit two-step remove
 
-  key_spec           = "SYMMETRIC_DEFAULT"
   key_usage          = "ENCRYPT_DECRYPT"
-  customer_master_key_spec = "SYMMETRIC_DEFAULT" # AWS provider dual-schema compat
   is_enabled         = true
-  origin             = "AWS_KMS"
 
   tags = merge(var.common_tags, { Name = "agency-os-kms" })
 }

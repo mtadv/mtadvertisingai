@@ -61,12 +61,11 @@ resource "aws_db_instance" "agency_os" {
 
   db_subnet_group_name           = aws_db_subnet_group.agency_os.name
   vpc_security_group_ids         = [aws_security_group.agency_os_rds.id]
-  db_parameter_group_name        = aws_db_parameter_group.agency_os.name
   kms_key_id                     = aws_kms_key.agency_os.arn
   storage_encrypted              = true
   backup_retention_period        = var.db_backup_retention_days
   backup_window                  = "03:00-04:00"
-  maintenance_window             = "sun-04:00-sun-05:00"
+  maintenance_window             = "sun:04:00-sun:05:00"
   deletion_protection            = true
   skip_final_snapshot            = false
   final_snapshot_identifier      = "agency-os-db-final-${var.environment}"
@@ -87,13 +86,9 @@ resource "aws_db_instance" "agency_os" {
 # Random master password — stored in Secrets Manager, never written to state as plaintext
 # beyond what Terraform already tracks (state must be encrypted at rest).
 resource "random_password" "db_master_password" {
-  length  = 32
-  special = false
-  upper   = true
-  lower   = true
-  number  = true
-
-  keepers = {
-    db_instance = aws_db_instance.agency_os.id
-  }
+  length   = 32
+  special  = false
+  upper    = true
+  lower    = true
+  numeric  = true
 }

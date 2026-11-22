@@ -37,17 +37,6 @@ output "ssm_parameter_names" {
   description = "Names of SSM SecureString parameters"
 }
 
-output "app_role_arn" {
-  value       = aws_iam_role.agency_os_app.arn
-  description = "ARN of the app task role"
-}
-
-output "assets_bucket_name" {
-  value       = aws_s3_bucket.assets.id
-  sensitive   = false
-  description = "S3 bucket for client assets"
-}
-
 output "rds_security_group_id" {
   value       = aws_security_group.agency_os_rds.id
   description = "RDS security group ID"
