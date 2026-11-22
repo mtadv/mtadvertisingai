@@ -25,7 +25,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install -e .
+          pip install -e .[test]
 
       - name: Byte-compile sources
         run: python -m compileall src
@@ -39,12 +39,57 @@ jobs:
           AGENCY_MASTER_ENCRYPTION_KEY: ci-dummy-key-not-a-secret
         run: pytest -q
 
-      - name: Lint (ruff, advisory)
-        # ruff is not a project dependency; it is installed here ad hoc.
-        # Scoped to critical rules (syntax/undefined names/unused imports).
-        # Advisory only: the codebase has pre-existing lint findings that are
-        # out of scope for Phase 0, so this step reports but does not fail.
-        continue-on-error: true
+  ruff:
+    # NOTE: run `ruff check .` locally before enabling. Locally this job exits
+    # 1 due to pre-existing I001 (import-sorting) findings, so it is deliberately
+    # NOT blocking here (continue-on-error: true). Tighten to blocking once the
+    # codebase is ruff-clean.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install ruff
+        run: pip install ruff==0.17.5
+
+      - name: Run ruff check
+        run: ruff check .
+
+  secrets-guard:
+    # Fail the build if a .env file (other than .env.example) or any *.db file
+    # is tracked or introduced in this push/PR. No secrets are stored in this
+    # workflow; only file names are inspected.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fail if .env or *.db is committed
         run: |
-          pip install ruff==0.17.5
-          ruff check --select E9,F src tests
+          # Forbidden patterns: .env, .env.*, *.db (but not .env.example)
+          forbidden_tracked=$(git ls-files | grep -E '^(\.env($|\.)|.*\.db$)' || true)
+          if [ -n "$forbidden_tracked" ]; then
+            echo "::error::Forbidden files already tracked in git: $forbidden_tracked"
+            exit 1
+          fi
+
+          # Files added/modified in this push/PR.
+          # github.event.before is present on push; on pull_request it may be
+          # empty, in which case the diff check is a no-op and the tracked-file
+          # check above still applies.
+          before="${{ github.event.before }}"
+          changed=""
+          if [ -n "$before" ]; then
+            changed=$(git diff --name-only "$before" "${{ github.sha }}" \
+              | grep -E '^(\.env($|\.)|.*\.db$)' || true)
+          fi
+          if [ -n "$changed" ]; then
+            echo "::error::Forbidden files in this change: $changed"
+            exit 1
+          fi
+
+          echo "OK: no .env or *.db files committed."

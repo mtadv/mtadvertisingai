@@ -94,6 +94,17 @@ class Store:
             _ensure_column(conn, "approvals", "workspace_id TEXT")
             _ensure_column(conn, "workflow_steps", "workspace_id TEXT")
 
+            # Phase 2 DAG columns (idempotent, additive).
+            _ensure_column(conn, "workflow_steps", "level INTEGER")
+            _ensure_column(conn, "workflow_steps", "revision_of TEXT")
+            _ensure_column(conn, "workflow_steps", "revision_feedback TEXT")
+            _ensure_column(conn, "workflow_steps", "retry_count INTEGER DEFAULT 0")
+            _ensure_column(conn, "workflow_steps", "max_retries INTEGER DEFAULT 3")
+            _ensure_column(conn, "workflows", "dag_metadata JSON")
+            _ensure_column(conn, "workflows", "cancellation_requested_at TEXT")
+            _ensure_column(conn, "workflows", "revision_count INTEGER DEFAULT 0")
+            _ensure_column(conn, "workflows", "max_revisions INTEGER DEFAULT 2")
+
     async def event(self, workspace_id, actor, event_type, payload):
         import json
         async with self.async_session() as session:
@@ -231,8 +242,11 @@ class Store:
             )
             for i, step in enumerate(workflow['plan']):
                 await session.execute(
-                    text("INSERT INTO workflow_steps(id,workflow_id,role_id,objective,depends_on_json,status,sequence_no) VALUES(:id,:w,:r,:o,:d,:s,:n)"),
-                    {"id": step['id'], "w": workflow['id'], "r": step['role_id'], "o": step['objective'], "d": json.dumps(step.get('depends_on', [])), "s": 'queued', "n": i}
+                    text("INSERT INTO workflow_steps(id,workflow_id,role_id,objective,depends_on_json,status,sequence_no,level,workspace_id) "
+                         "VALUES(:id,:wf,:r,:o,:d,:s,:n,:l,:w)"),
+                    {"id": step['id'], "wf": workflow['id'], "r": step['role_id'], "o": step['objective'],
+                     "d": json.dumps(step.get('depends_on', [])), "s": 'queued', "n": i,
+                     "l": step.get('level'), "w": workflow['workspace_id']}
                 )
             await session.commit()
 
@@ -245,24 +259,71 @@ class Store:
             w = dict(row._mapping)
             w['plan'] = json.loads(w.pop('plan_json'))
             w['client_context'] = json.loads(w.pop('client_context_json')) if w.get('client_context_json') else {}
-            w['result'] = json.loads(w.pop('result_json')) if w.get('result_json') else None
+            w['result'] = json.loads(w['result_json']) if w.get('result_json') else None
+            # Keep result_json available alongside result for direct readers.
+            if w.get('result_json') is not None:
+                w['result_json'] = json.loads(w['result_json'])
 
             steps_res = await session.execute(text("SELECT * FROM workflow_steps WHERE workflow_id=:id ORDER BY sequence_no"), {"id": workflow_id})
             steps = []
             for s_row in steps_res.fetchall():
                 s = dict(s_row._mapping)
                 s['depends_on'] = json.loads(s.pop('depends_on_json'))
-                s['result'] = json.loads(s.pop('result_json')) if s.get('result_json') else None
+                s['result'] = json.loads(s['result_json']) if s.get('result_json') else None
+                # Keep result_json available alongside result for direct readers.
+                if s.get('result_json') is not None:
+                    s['result_json'] = json.loads(s['result_json'])
                 steps.append(s)
             w['steps'] = steps
             return w
+    async def update_step(self, step_id, status, task_id=None, result=None, retry_count=None):
+        import json
+        sets = ["status=:s", "task_id=COALESCE(:t, task_id)", "result_json=:r"]
+        params = {"s": status, "t": task_id, "r": json.dumps(result, ensure_ascii=False) if result is not None else None, "id": step_id}
+        if retry_count is not None:
+            sets.append("retry_count=:rc")
+            params["rc"] = retry_count
+        sql = f"UPDATE workflow_steps SET {', '.join(sets)} WHERE id=:id"
+        async with self.async_session() as session:
+            await session.execute(text(sql), params)
+            await session.commit()
 
-    async def update_step(self, step_id, status, task_id=None, result=None):
+    async def create_workflow_step(self, step):
         import json
         async with self.async_session() as session:
             await session.execute(
-                text("UPDATE workflow_steps SET status=:s, task_id=COALESCE(:t, task_id), result_json=:r WHERE id=:id"),
-                {"s": status, "t": task_id, "r": json.dumps(result, ensure_ascii=False) if result is not None else None, "id": step_id}
+                text("INSERT INTO workflow_steps(id,workflow_id,role_id,objective,depends_on_json,status,sequence_no,level,revision_of,revision_feedback,retry_count,max_retries,workspace_id) "
+                     "VALUES(:id,:wf,:r,:o,:d,:s,:n,:l,:rev,:rf,:rc,:mr,:w)"),
+                {"id": step['id'], "wf": step['workflow_id'], "r": step['role_id'], "o": step['objective'],
+                 "d": json.dumps(step.get('depends_on', [])), "s": step.get('status', 'queued'),
+                 "n": step.get('sequence_no'), "l": step.get('level'),
+                 "rev": step.get('revision_of'), "rf": step.get('revision_feedback'),
+                 "rc": step.get('retry_count', 0), "mr": step.get('max_retries', 3), "w": step.get('workspace_id')}
+            )
+            await session.commit()
+
+    async def update_step_dependencies(self, step_id, depends_on):
+        import json
+        async with self.async_session() as session:
+            await session.execute(
+                text("UPDATE workflow_steps SET depends_on_json=:d WHERE id=:id"),
+                {"d": json.dumps(depends_on), "id": step_id}
+            )
+            await session.commit()
+
+    async def increment_revision_count(self, workflow_id):
+        async with self.async_session() as session:
+            await session.execute(
+                text("UPDATE workflows SET revision_count = COALESCE(revision_count,0) + 1 WHERE id=:id"),
+                {"id": workflow_id}
+            )
+            await session.commit()
+
+    async def update_workflow_cancellation(self, workflow_id, requested_at):
+        async with self.async_session() as session:
+            await session.execute(
+                text("UPDATE workflows SET cancellation_requested_at=:t WHERE id=:id"),
+                {"t": requested_at, "id": workflow_id}
             )
             await session.commit()
 
