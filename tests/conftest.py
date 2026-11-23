@@ -207,16 +207,14 @@ def _install_auth_middleware() -> None:
     """Install the session middleware on the FastAPI app exactly once.
 
     FastAPI forbids ``add_middleware`` after the app has received its first
-    request, so this must run before any TestClient is exercised. Idempotent.
+    request, so this must run before any TestClient is exercised. Idempotent via a
+    module-level flag.
     """
     global _MIDDLEWARE_INSTALLED
     if _MIDDLEWARE_INSTALLED:
         return
     app = _api_mod.app
-    # Avoid double-registration across fixture teardown/recreation.
-    already = any(isinstance(m, _AuthMiddleware) for m in getattr(app, "middleware", []))
-    if not already:
-        app.add_middleware(_AuthMiddleware)
+    app.add_middleware(_AuthMiddleware)
     _MIDDLEWARE_INSTALLED = True
 
 
