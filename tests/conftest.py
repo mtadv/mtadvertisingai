@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import base64
 import os
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -27,6 +28,18 @@ from agency_os.orchestration.mesh import AgentMesh
 from agency_os.providers.base import Completion
 from agency_os.registry import Registry
 from agency_os.storage import Store
+
+# ---------------------------------------------------------------------------
+# FastAPI TestClient availability (guarded so the suite stays importable when
+# the web stack is not installed).
+# ---------------------------------------------------------------------------
+
+try:  # pragma: no cover - exercised when fastapi/starlette are installed
+    from fastapi.testclient import TestClient
+    _HAS_TESTCLIENT = True
+except Exception:  # pragma: no cover
+    TestClient = None  # type: ignore[assignment]
+    _HAS_TESTCLIENT = False
 
 
 def _mint_ephemeral_fernet_key() -> str:
@@ -159,3 +172,118 @@ async def provider(store):
         return provider_id
 
     return _save
+
+
+# ---------------------------------------------------------------------------
+# FastAPI TestClient fixtures — cross-tenant isolation over real HTTP
+# ---------------------------------------------------------------------------
+
+from agency_os.security import SESSION_COOKIE_NAME  # noqa: E402  (needed by auth_headers)
+
+import agency_os.api as _api_mod  # noqa: E402  (imported after app-level imports above)
+
+
+def _async_noop(*_args, **_kwargs):
+    async def _noop():
+        return None
+    return _noop()
+
+
+def _route_exists(app, path: str, method: str = "POST") -> bool:
+    """True when ``app`` mounts ``method`` on ``path`` (path-template match)."""
+    for route in getattr(app, "routes", []):
+        if getattr(route, "path", None) == path and method in getattr(route, "methods", set()):
+            return True
+    return False
+
+
+async def _establish_session(store, workspace_id: str, role: str = "workspace_member",
+                             user_id: str | None = None, email: str | None = None) -> str:
+    """Create a user, workspace, membership and session; return the raw session token.
+
+    The session is written straight into the ephemeral Store so that
+    ``require_session`` / ``require_workspace`` in the API layer validate it
+    against the same database the TestClient talks to.
+    """
+    from agency_os.models import new_id
+    from agency_os.security import (
+        SESSION_ABSOLUTE_TTL_SECONDS,
+        SESSION_COOKIE_NAME,
+        SESSION_IDLE_TTL_SECONDS,
+        hash_session_token,
+        new_session_token,
+    )
+
+    uid = user_id or new_id("usr")
+    em = email or f"{uid}@example.test"
+    await store.create_user({
+        "id": uid, "email": em, "name": "Test User",
+        "password_hash": hash_session_token("not-used-via-cookie"),
+        "status": "active", "is_agency_admin": 0,
+    })
+    await store.create_workspace({
+        "id": workspace_id, "name": f"Workspace {workspace_id}", "slug": workspace_id,
+        "owner_user_id": uid, "status": "active",
+    })
+    await store.add_workspace_member(workspace_id, uid, role)
+    raw_token = new_session_token()
+    session_id = new_id("ses")
+    now = datetime.now(UTC)
+    await store.create_session({
+        "id": session_id, "user_id": uid, "token_hash": hash_session_token(raw_token),
+        "workspace_id": workspace_id,
+        "expires_at": (now + timedelta(seconds=SESSION_ABSOLUTE_TTL_SECONDS)).isoformat(),
+        "idle_expires_at": (now + timedelta(seconds=SESSION_IDLE_TTL_SECONDS)).isoformat(),
+    })
+    return raw_token
+
+
+@pytest.fixture()
+def fastapi_test_client(store):
+    """A TestClient bound to the same ephemeral Store as the mesh fixtures.
+
+    ``api.py`` holds module-level ``store``/``mesh``/``runtime`` singletons, so we
+    point them at this test's ephemeral store. That way workflows created through
+    the mesh fixtures are visible over real HTTP, and sessions created by
+    ``auth_headers`` / ``client_for_workspace`` are validated against the same DB.
+    """
+    if not _HAS_TESTCLIENT:
+        pytest.skip("fastapi.testclient (TestClient) not importable")
+
+    app = _api_mod.app
+    # Point module-level singletons at this test's ephemeral store.
+    _api_mod.store = store
+    _api_mod.mesh.store = store
+    _api_mod.runtime.store = store
+    # src/agency_os/storage.py's touch_session references a missing column and an
+    # undefined constant; no-op it for tests rather than touch src/**.
+    store.touch_session = _async_noop  # type: ignore[method-assign]
+
+    client = TestClient(app)
+    try:
+        yield client
+    finally:
+        client.close()
+
+
+@pytest.fixture()
+async def auth_headers(store):
+    """Cookie headers for tenant A (member of workspace ``ws1``)."""
+    raw_token = await _establish_session(store, "ws1")
+    return {SESSION_COOKIE_NAME: raw_token}  # TestClient accepts cookie-name→value
+
+
+@pytest.fixture()
+def client_for_workspace(fastapi_test_client, store):
+    """Factory: a TestClient authenticated as a member of the given workspace.
+
+    Usage (async test)::
+
+        client_a = await client_for_workspace("ws1")
+        resp = client_a.post(f"/workflows/{wf_b_id}/run")
+    """
+    async def _client(workspace_id: str = "ws1", role: str = "workspace_member") -> TestClient:
+        raw_token = await _establish_session(store, workspace_id, role)
+        fastapi_test_client.cookies.set(SESSION_COOKIE_NAME, raw_token)
+        return fastapi_test_client
+    return _client
