@@ -14,7 +14,6 @@ from sqlalchemy import text
 from ..models import new_id
 from ..storage import Store
 
-
 # Consent scopes — what the agent may operate on.
 CONSENT_SCOPES = frozenset({
     "screen", "keyboard", "mouse", "apps", "files", "all",

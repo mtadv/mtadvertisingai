@@ -14,9 +14,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from ..models import new_id
 from ..storage import Store
-
 
 # Metadata keys that must never be persisted in plaintext.
 _SENSITIVE_KEYS = frozenset({
@@ -90,7 +88,7 @@ class AuditLogger:
 
     @staticmethod
     def _chain_hash(prev_hash: str, event_id: int, created_at: str) -> str:
-        material = f"{prev_hash}|{event_id}|{created_at}".encode("utf-8")
+        material = f"{prev_hash}|{event_id}|{created_at}".encode()
         return hashlib.sha256(material).hexdigest()
 
     # ------------------------------------------------------------------ public API

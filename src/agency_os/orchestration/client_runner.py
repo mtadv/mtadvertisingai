@@ -8,7 +8,6 @@ tasks, status, and heartbeat. All operations are scoped to a
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -241,4 +240,4 @@ class ClientRunner:
         }
 
 
-from sqlalchemy import text  # noqa: E402  (imported after class use at module top for _ensure_tables)
+from sqlalchemy import text

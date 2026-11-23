@@ -187,18 +187,14 @@ async def provider(store):
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
 
+import agency_os.api as _api_mod
 from agency_os.security import (
-    SESSION_COOKIE_NAME,
     SESSION_ABSOLUTE_TTL_SECONDS,
+    SESSION_COOKIE_NAME,
     SESSION_IDLE_TTL_SECONDS,
     hash_session_token,
 )
-from agency_os.storage import Store
-
-import agency_os.api as _api_mod  # noqa: E402  (imported after app-level imports above)
-
 
 _MIDDLEWARE_INSTALLED = False
 
@@ -259,9 +255,6 @@ async def _establish_session(store, workspace_id: str, role: str = "workspace_me
     """
     from agency_os.models import new_id
     from agency_os.security import (
-        SESSION_ABSOLUTE_TTL_SECONDS,
-        SESSION_COOKIE_NAME,
-        SESSION_IDLE_TTL_SECONDS,
         hash_session_token,
         new_session_token,
     )

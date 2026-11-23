@@ -8,12 +8,10 @@ workspace_id / user_id pair (tenancy enforcement).
 from __future__ import annotations
 
 import base64
-import json
 import os
 from datetime import UTC, datetime
 from typing import Any
 
-from ..models import new_id
 from ..storage import Store
 from .audit_logger import AuditLogger
 from .consent_manager import ConsentManager
