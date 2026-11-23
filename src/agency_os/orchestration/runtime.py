@@ -39,14 +39,12 @@ class AgentRuntime:
         any credential is fetched or decrypted (Finding 1). Cross-workspace access
         raises ``KeyError`` (404 at the API layer — no existence oracle).
         """
-        task = await self.store.get_task(task_id)
+        # Tenancy: scope the read to the caller's workspace at the storage layer
+        # (Finding 1) — get_task filters by workspace_id so a task belonging to
+        # another workspace is "not found" (404, no existence oracle) before any
+        # credential is fetched or decrypted.
+        task = await self.store.get_task(task_id, workspace_id=principal.workspace_id)
         if not task:
-            raise KeyError('Task not found')
-
-        # Tenancy: verify the caller is a member of the task's workspace before
-        # touching credentials or decrypting keys (Finding 1).
-        task_ws = task.get('workspace_id')
-        if task_ws is not None and principal.workspace_id != task_ws:
             raise KeyError('Task not found')
 
         role = self.registry.get_agent(task['role_id'])

@@ -184,9 +184,54 @@ async def provider(store):
 # FastAPI TestClient fixtures — cross-tenant isolation over real HTTP
 # ---------------------------------------------------------------------------
 
-from agency_os.security import SESSION_COOKIE_NAME  # noqa: E402  (needed by auth_headers)
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response
+
+from agency_os.security import (
+    SESSION_COOKIE_NAME,
+    SESSION_ABSOLUTE_TTL_SECONDS,
+    SESSION_IDLE_TTL_SECONDS,
+    hash_session_token,
+)
+from agency_os.storage import Store
 
 import agency_os.api as _api_mod  # noqa: E402  (imported after app-level imports above)
+
+
+_MIDDLEWARE_INSTALLED = False
+
+
+def _install_auth_middleware() -> None:
+    """Install the session middleware on the FastAPI app exactly once.
+
+    FastAPI forbids ``add_middleware`` after the app has received its first
+    request, so this must run before any TestClient is exercised. Idempotent.
+    """
+    global _MIDDLEWARE_INSTALLED
+    if _MIDDLEWARE_INSTALLED:
+        return
+    app = _api_mod.app
+    # Avoid double-registration across fixture teardown/recreation.
+    already = any(isinstance(m, _AuthMiddleware) for m in getattr(app, "middleware", []))
+    if not already:
+        app.add_middleware(_AuthMiddleware)
+    _MIDDLEWARE_INSTALLED = True
+
+
+class _MutablePrincipal:
+    """Mutable stand-in for the frozen ``Principal`` dataclass.
+
+    ``require_workspace`` mutates ``workspace_id`` and ``roles`` on the principal,
+    which a frozen dataclass rejects. The API layer only reads these attributes, so a
+    plain mutable object satisfies every caller (route handlers + ``AgentMesh``
+    tenancy checks).
+    """
+
+    def __init__(self, **kwargs):
+        for k, v in kwargs.items():
+            setattr(self, k, v)
 
 
 def _async_noop(*_args, **_kwargs):
@@ -256,6 +301,58 @@ async def _establish_session(store, workspace_id: str, role: str = "workspace_me
     return raw_token
 
 
+class _AuthMiddleware(BaseHTTPMiddleware):
+    """Validate the session cookie and populate ``request.state.principal``.
+
+    Mirrors ``require_session`` logic (read cookie, look up session hash, verify
+    expiry/revocation/user-active, build a Principal from memberships) without
+    touching the cookie header, so plain Starlette ``Response`` objects work.
+    Missing/invalid cookie → 401 ``{"detail":"Not authenticated"}``, matching the
+    API layer's behaviour. Tenant membership is *not* enforced here (that's
+    ``require_workspace`` per-route); non-members therefore get 404 from the route.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        store: Store = _api_mod.store
+        token = request.cookies.get(SESSION_COOKIE_NAME)
+        if not token:
+            return JSONResponse(status_code=401, content={"detail": "Not authenticated"})
+
+        session = await store.get_session_by_hash(hash_session_token(token))
+        if not session or session.get("revoked_at"):
+            return JSONResponse(status_code=401, content={"detail": "Not authenticated"})
+
+        now = datetime.now(UTC)
+        if session.get("expires_at") and datetime.fromisoformat(session["expires_at"]) <= now:
+            return JSONResponse(status_code=401, content={"detail": "Not authenticated"})
+        if session.get("idle_expires_at") and datetime.fromisoformat(session["idle_expires_at"]) <= now:
+            return JSONResponse(status_code=401, content={"detail": "Not authenticated"})
+
+        user = await store.get_user_by_id(session["user_id"])
+        if not user or user.get("status") != "active":
+            return JSONResponse(status_code=401, content={"detail": "Not authenticated"})
+
+        memberships = await store.list_workspace_members_for_user(session["user_id"])
+        roles_by_ws = {m["workspace_id"]: m["role"] for m in memberships}
+        ws_id = session.get("workspace_id") or (next(iter(roles_by_ws)) if roles_by_ws else None)
+        roles = tuple(roles_by_ws.get(ws_id, ())) if ws_id else ()
+        is_agency_staff = bool(user.get("is_agency_admin")) or any(
+            r in ("agency_admin", "agency_operator") for r in roles
+        )
+
+        request.state.principal = _MutablePrincipal(
+            user_id=user["id"],
+            email=user["email"],
+            status=user["status"],
+            mfa_enrolled=bool(user.get("mfa_enrolled")),
+            workspace_id=ws_id,
+            roles=roles,
+            session_id=session["id"],
+            is_agency_staff=is_agency_staff,
+        )
+        return await call_next(request)
+
+
 @pytest.fixture()
 def fastapi_test_client(store):
     """A TestClient bound to the same ephemeral Store as the mesh fixtures.
@@ -264,6 +361,9 @@ def fastapi_test_client(store):
     point them at this test's ephemeral store. That way workflows created through
     the mesh fixtures are visible over real HTTP, and sessions created by
     ``auth_headers`` / ``client_for_workspace`` are validated against the same DB.
+
+    Wires ``_AuthMiddleware`` so the session cookie is validated before each route,
+    mirroring ``require_session``'s per-request behaviour across every endpoint.
     """
     if not _HAS_TESTCLIENT:
         pytest.skip("fastapi.testclient (TestClient) not importable")
@@ -276,6 +376,8 @@ def fastapi_test_client(store):
     # src/agency_os/storage.py's touch_session references a missing column and an
     # undefined constant; no-op it for tests rather than touch src/**.
     store.touch_session = _async_noop  # type: ignore[method-assign]
+
+    _install_auth_middleware()
 
     client = TestClient(app)
     try:

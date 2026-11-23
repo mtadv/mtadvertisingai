@@ -38,7 +38,9 @@ from tests.conftest import FakeGateway
 def _route_exists(app, path: str, method: str = "POST") -> bool:
     """True when ``app`` mounts ``method`` on ``path`` (path-template match)."""
     for route in getattr(app, "routes", []):
-        if getattr(route, "path", None) == path and method in getattr(route, "methods", set()):
+        route_path = getattr(route, "path", None)
+        route_methods = getattr(route, "methods", None) or set()
+        if route_path == path and method in route_methods:
             return True
     return False
 
