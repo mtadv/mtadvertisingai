@@ -138,7 +138,7 @@ The orchestration layer currently enforces tenancy and the client-approval bound
 | 3 | Extend `run_campaign` early-return guard to block re-run of `failed`, `blocked`, `needs_attention`; add authorized resume path | backend-engineer | `mesh.py:52-53` |
 | 4 | `run_campaign` / executor must accept `Principal` and verify membership in `wf['workspace_id']` before touching credentials, messages, events | backend-engineer | `mesh.py:49-57` |
 | 5 | Add workspace-scoped storage accessors (`get_task`, `get_workflow` with `AND workspace_id=:w`); `send_message` must validate role-to-workspace membership | backend-engineer | `storage.py:175-179, 239-258, 278-285` |
-| 6 | Confirm `ProviderGateway.run` does not log decrypted `api_key` | security-engineer | `providers/gateway.py` (UNVERIFIED) |
+| 6 | Confirm `ProviderGateway.run` does not log decrypted `api_key` | security-engineer | `providers/gateway.py` (VERIFIED clean 2026-11-23 — no logging calls in any provider file; `api_key` used only in upstream HTTP headers/URL) |
 | 7 | Delete or archive dead `planner.py` so it cannot become an unguarded execution path | technical-lead | `planner.py` (full file) |
 | 8 | Add cross-tenant isolation test suite covering task/workflow/message read/write across workspaces | qa-lead | tests (new) |
 | 9 | Security-engineer sign-off on Phase 2 executor + storage changes before DAG engine merge | security-engineer | gate |
