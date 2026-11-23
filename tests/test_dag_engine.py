@@ -18,6 +18,10 @@ The methods under test all live on ``AgentMesh`` (mesh.py):
 
 ``workspace_id`` is resolved from the authenticated session ``Principal`` and is
 never accepted from the caller; cross-tenant access returns 404 (not 403).
+
+Cross-tenant isolation is exercised over real HTTP via :mod:`fastapi.testclient.TestClient`:
+tenant A holds an authenticated session in workspace ``ws1``, tenant B owns the
+workflow in workspace ``ws2``, and each request asserts a 404 response.
 """
 
 from __future__ import annotations
@@ -29,6 +33,14 @@ import pytest
 
 from agency_os.orchestration.mesh import CAMPAIGN_STEPS, AgentMesh
 from tests.conftest import FakeGateway
+
+
+def _route_exists(app, path: str, method: str = "POST") -> bool:
+    """True when ``app`` mounts ``method`` on ``path`` (path-template match)."""
+    for route in getattr(app, "routes", []):
+        if getattr(route, "path", None) == path and method in getattr(route, "methods", set()):
+            return True
+    return False
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -77,47 +89,47 @@ CAMPAIGN_STEPS_ROOTS = [s for s in CAMPAIGN_STEPS if not s[3]]
 
 
 @pytest.mark.asyncio
-async def test_cross_tenant_run_campaign_returns_404(mesh, workflow_b):
-    """Tenant A's run_campaign on tenant B's workflow -> 404, not 403."""
-    _requires_dag(mesh)
+async def test_cross_tenant_run_campaign_returns_404(fastapi_test_client, auth_headers, workflow_b):
+    """Tenant A's POST /workflows/{id}/run on tenant B's workflow -> 404, not 403."""
+    _requires_dag(workflow_b[0])
+    if not _route_exists(fastapi_test_client.app, "/workflows/{workflow_id}/run", "POST"):
+        pytest.skip("route POST /workflows/{workflow_id}/run does not exist yet")
     _mesh, _store, wf_b_id = workflow_b
-    pytest.skip(
-        "cross-tenant 404 is enforced at the API layer (require_workspace + "
-        "router), not on AgentMesh.run_campaign; needs an authenticated TestClient"
-    )
+    resp = fastapi_test_client.post(f"/workflows/{wf_b_id}/run", cookies=auth_headers)
+    assert resp.status_code == 404, resp.text
 
 
 @pytest.mark.asyncio
-async def test_cross_tenant_get_ready_steps_returns_404(mesh, workflow_b):
-    """Tenant A's get_ready_steps on tenant B's workflow -> 404."""
-    _requires_dag(mesh)
+async def test_cross_tenant_get_ready_steps_returns_404(fastapi_test_client, auth_headers, workflow_b):
+    """Tenant A's GET /workflows/{id}/ready-steps on tenant B's workflow -> 404."""
+    _requires_dag(workflow_b[0])
+    if not _route_exists(fastapi_test_client.app, "/workflows/{workflow_id}/ready-steps", "GET"):
+        pytest.skip("route GET /workflows/{workflow_id}/ready-steps does not exist yet")
     _mesh, _store, wf_b_id = workflow_b
-    pytest.skip(
-        "cross-tenant 404 is enforced at the API layer, not on "
-        "AgentMesh.get_ready_steps; needs an authenticated TestClient"
-    )
+    resp = fastapi_test_client.get(f"/workflows/{wf_b_id}/ready-steps", cookies=auth_headers)
+    assert resp.status_code == 404, resp.text
 
 
 @pytest.mark.asyncio
-async def test_cross_tenant_request_revision_returns_404(mesh, workflow_b):
-    """Tenant A's request_revision on tenant B's workflow -> 404."""
-    _requires_dag(mesh)
+async def test_cross_tenant_request_revision_returns_404(fastapi_test_client, auth_headers, workflow_b):
+    """Tenant A's POST /workflows/{id}/request-revision on tenant B's workflow -> 404."""
+    _requires_dag(workflow_b[0])
+    if not _route_exists(fastapi_test_client.app, "/workflows/{workflow_id}/request-revision", "POST"):
+        pytest.skip("route POST /workflows/{workflow_id}/request-revision does not exist yet")
     _mesh, _store, wf_b_id = workflow_b
-    pytest.skip(
-        "cross-tenant 404 is enforced at the API layer, not on "
-        "AgentMesh.request_revision; needs an authenticated TestClient"
-    )
+    resp = fastapi_test_client.post(f"/workflows/{wf_b_id}/request-revision", cookies=auth_headers)
+    assert resp.status_code == 404, resp.text
 
 
 @pytest.mark.asyncio
-async def test_cross_tenant_cancel_campaign_returns_404(mesh, workflow_b):
-    """Tenant A's cancel_campaign on tenant B's workflow -> 404."""
-    _requires_dag(mesh)
+async def test_cross_tenant_cancel_campaign_returns_404(fastapi_test_client, auth_headers, workflow_b):
+    """Tenant A's POST /workflows/{id}/cancel on tenant B's workflow -> 404."""
+    _requires_dag(workflow_b[0])
+    if not _route_exists(fastapi_test_client.app, "/workflows/{workflow_id}/cancel", "POST"):
+        pytest.skip("route POST /workflows/{workflow_id}/cancel does not exist yet")
     _mesh, _store, wf_b_id = workflow_b
-    pytest.skip(
-        "cross-tenant 404 is enforced at the API layer, not on "
-        "AgentMesh.cancel_campaign; needs an authenticated TestClient"
-    )
+    resp = fastapi_test_client.post(f"/workflows/{wf_b_id}/cancel", cookies=auth_headers)
+    assert resp.status_code == 404, resp.text
 
 
 # ---------------------------------------------------------------------------

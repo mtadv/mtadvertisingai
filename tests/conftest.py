@@ -132,8 +132,14 @@ def mesh(store):
 
 @pytest.fixture()
 async def workspace_client(store):
-    """Create workspace 'ws1' + client 'c1' in workspace ws1, return (store, ws, client)."""
-    await store.create_workspace({"id": "ws1", "name": "Workspace One", "slug": "ws1"})
+    """Create workspace 'ws1' + client 'c1' in workspace ws1, return (store, ws, client).
+
+    Idempotent: the workspace row may already exist when an authenticated client
+    session for ``ws1`` was established first in the same Store (shared with the
+    FastAPI TestClient via ``fastapi_test_client``).
+    """
+    if await store.get_workspace_by_slug("ws1") is None:
+        await store.create_workspace({"id": "ws1", "name": "Workspace One", "slug": "ws1"})
     await store.save_client({"id": "c1", "workspace_id": "ws1", "name": "Acme", "brand_context": {}})
     return store, "ws1", "c1"
 
@@ -199,11 +205,14 @@ def _route_exists(app, path: str, method: str = "POST") -> bool:
 
 async def _establish_session(store, workspace_id: str, role: str = "workspace_member",
                              user_id: str | None = None, email: str | None = None) -> str:
-    """Create a user, workspace, membership and session; return the raw session token.
+    """Create (or reuse) a user, workspace, membership and session; return the raw session token.
 
-    The session is written straight into the ephemeral Store so that
-    ``require_session`` / ``require_workspace`` in the API layer validate it
-    against the same database the TestClient talks to.
+    Idempotent with respect to the workspace/membership: ``workspace_client`` (used by
+    the ``workflow_a``/``workflow_b`` fixtures) may already have created ``workspace_id``
+    in this same Store, so we skip creation when the row already exists. The session
+    is written straight into the ephemeral Store so that ``require_session`` /
+    ``require_workspace`` in the API layer validate it against the same database the
+    TestClient talks to.
     """
     from agency_os.models import new_id
     from agency_os.security import (
@@ -215,17 +224,26 @@ async def _establish_session(store, workspace_id: str, role: str = "workspace_me
     )
 
     uid = user_id or new_id("usr")
-    em = email or f"{uid}@example.test"
+    em = email or f"{uid}@{workspace_id}.example.test"
+
+    # User: fresh uuid/email each call -> no conflict.
     await store.create_user({
         "id": uid, "email": em, "name": "Test User",
         "password_hash": hash_session_token("not-used-via-cookie"),
         "status": "active", "is_agency_admin": 0,
     })
-    await store.create_workspace({
-        "id": workspace_id, "name": f"Workspace {workspace_id}", "slug": workspace_id,
-        "owner_user_id": uid, "status": "active",
-    })
-    await store.add_workspace_member(workspace_id, uid, role)
+
+    # Workspace: reuse if already present (workspace_client may have created it).
+    if await store.get_workspace_by_slug(workspace_id) is None:
+        await store.create_workspace({
+            "id": workspace_id, "name": f"Workspace {workspace_id}", "slug": workspace_id,
+            "owner_user_id": uid, "status": "active",
+        })
+
+    # Membership: reuse if already present.
+    if await store.get_workspace_member(workspace_id, uid) is None:
+        await store.add_workspace_member(workspace_id, uid, role)
+
     raw_token = new_session_token()
     session_id = new_id("ses")
     now = datetime.now(UTC)
