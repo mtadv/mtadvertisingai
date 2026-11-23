@@ -1,5 +1,7 @@
 import httpx
-from .base import Provider, Completion
+
+from .base import Completion, Provider
+
 
 class AnthropicProvider(Provider):
     async def complete(self, *, api_key, model, system, user, base_url=None):

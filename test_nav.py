@@ -1,5 +1,4 @@
 import re
-
 from pathlib import Path
 
 html_path = Path(__file__).resolve().parent / 'web' / 'index.html'

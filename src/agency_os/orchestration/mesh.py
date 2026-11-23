@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+from ..config import DEFAULT_PROVIDER
 from ..models import new_id
-from ..security import SecretVault
-from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
 from ..providers.gateway import ProviderGateway
-from .scheduler import DAGScheduler
 from .executor import StepExecutor
+from .scheduler import DAGScheduler
 
 # Human-readable, cross-department campaign operating sequence. Each output is injected into downstream context.
 # Each entry: (role_id, name, objective, deps) where `deps` are zero-based indexes into CAMPAIGN_STEPS.
@@ -78,8 +77,7 @@ class AgentMesh:
             processed += 1
             for dep in deps_index[i]:
                 # level[i] = 1 + max(level of deps); roots stay 0.
-                if levels[dep] + 1 > levels[i]:
-                    levels[i] = levels[dep] + 1
+                levels[i] = max(levels[i], levels[dep] + 1)
             for m in dependents[i]:
                 indeg[m] -= 1
                 if indeg[m] == 0:
@@ -353,7 +351,7 @@ class AgentMesh:
             if workspace != principal.workspace_id:
                 raise KeyError('Workflow not found')
 
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         await self.store.update_workflow(workflow_id, 'cancelling', {'cancellation_requested_at': now})
         await self.store.update_workflow_cancellation(workflow_id, now)
         await self.store.event(wf['workspace_id'], 'agent_mesh', 'workflow.cancellation_requested', {

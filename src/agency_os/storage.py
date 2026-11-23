@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
-from typing import Optional
-from datetime import datetime, timedelta
+from datetime import timedelta
+
 from sqlalchemy import create_engine, text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from .config import AGENCY_DATABASE_URL, DB_PATH
 
 
@@ -41,7 +41,7 @@ def _ensure_column(conn, table: str, column_def: str) -> None:
 
 
 class Store:
-    def __init__(self, path: Optional[str] = None):
+    def __init__(self, path: str | None = None):
         if path is None:
             # Use the DATABASE_URL env var (PostgreSQL via asyncpg) when set,
             # otherwise fall back to the SQLite DB_PATH.
@@ -608,7 +608,6 @@ class Store:
             await session.commit()
 
     async def create_user(self, user):
-        import json
         async with self.async_session() as session:
             await session.execute(
                 text("INSERT INTO users(id,email,email_normalized,name,password_hash,email_verified_at,status,is_agency_admin) "
@@ -633,7 +632,6 @@ class Store:
             return dict(row._mapping) if row else None
 
     async def update_user(self, user_id: str, fields: dict):
-        import json
         sets = []
         params = {"id": user_id}
         for k, v in fields.items():
@@ -802,7 +800,6 @@ class Store:
             return [dict(r._mapping) for r in result.fetchall()]
 
     async def set_mfa(self, user_id: str, totp_secret: str, confirmed_at: str = None, recovery_codes: list = None):
-        import json
         async with self.async_session() as session:
             await session.execute(
                 text("INSERT INTO mfa_enrollments(user_id,totp_secret,confirmed_at) VALUES(:u,:s,:c) "

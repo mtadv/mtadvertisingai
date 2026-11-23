@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
 from typing import Any
 
+from ..config import DEFAULT_MODEL, DEFAULT_PROVIDER
 from ..models import new_id
-from ..security import Principal, SecretVault, get_vault
-from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
 from ..providers.gateway import ProviderGateway
+from ..security import Principal, get_vault
 
 # Per-step hard timeout (ADR-0011 §a / ADR-0006 §4): 10 minutes.
 STEP_TIMEOUT_SECONDS = 600
@@ -133,7 +132,7 @@ class StepExecutor:
                 ),
                 timeout=STEP_TIMEOUT_SECONDS,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             await self.store.update_task(task_id, 'failed', {'error': 'step timeout (10 min)'})
             raise
         except Exception as exc:

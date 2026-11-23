@@ -12,13 +12,12 @@ campaign execution.
 from __future__ import annotations
 
 import json
-from typing import Optional
 
-from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
-from ..registry import Registry
-from ..security import Principal, SecretVault, get_vault
-from ..storage import Store
+from ..config import DEFAULT_MODEL, DEFAULT_PROVIDER
 from ..providers.gateway import ProviderGateway
+from ..registry import Registry
+from ..security import Principal, get_vault
+from ..storage import Store
 
 
 class AgentRuntime:
@@ -31,8 +30,8 @@ class AgentRuntime:
         self,
         task_id: str,
         principal: Principal,
-        provider_id: Optional[str] = None,
-        model: Optional[str] = None,
+        provider_id: str | None = None,
+        model: str | None = None,
     ):
         """Execute a single pre-existing task row (unchanged Phase 1 behaviour).
 

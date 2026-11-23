@@ -23,13 +23,12 @@ never accepted from the caller; cross-tenant access returns 404 (not 403).
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict
+from typing import Any
 
 import pytest
 
-from agency_os.orchestration.mesh import AgentMesh, CAMPAIGN_STEPS
+from agency_os.orchestration.mesh import CAMPAIGN_STEPS, AgentMesh
 from tests.conftest import FakeGateway
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -55,7 +54,7 @@ def _requires_dag(mesh: AgentMesh) -> None:
         )
 
 
-def _find_step(wf: Dict[str, Any], role_id: str) -> Dict[str, Any] | None:
+def _find_step(wf: dict[str, Any], role_id: str) -> dict[str, Any] | None:
     for s in wf.get("steps", []):
         if s.get("role_id") == role_id:
             return s
@@ -219,7 +218,7 @@ async def test_failed_step_blocks_dependents(mesh, workflow_a, provider):
             ),
             timeout=8,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pytest.skip(
             "run_campaign retries with real backoff (30s x 4^n) before marking "
             "failed; failure-path test deferred until backoff is testable"
@@ -395,9 +394,9 @@ async def test_human_decision_boundary_awaiting_client_approval(mesh, workflow_a
 # ---------------------------------------------------------------------------
 
 
-async def _steps_by_status(store: Store, wf_id: str, status: str) -> list[Dict[str, Any]]:
+async def _steps_by_status(store: Store, wf_id: str, status: str) -> list[dict[str, Any]]:
     wf = await store.get_workflow(wf_id)
     return [s for s in wf["steps"] if s.get("status") == status]
 
 
-from agency_os.storage import Store  # noqa: E402
+from agency_os.storage import Store

@@ -1,6 +1,7 @@
-import json
 from pathlib import Path
+
 from agency_os.registry import Registry
+
 
 def test_catalog_has_69_roles_and_14_departments():
     root=Path(__file__).parents[1]

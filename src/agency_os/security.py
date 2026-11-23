@@ -100,9 +100,10 @@ import re
 import secrets
 import struct
 import time
-from datetime import datetime, timedelta, timezone
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 try:  # pragma: no cover - exercised implicitly by the tests
     import jwt as _jwt
@@ -111,7 +112,11 @@ except Exception:  # pragma: no cover
 
 try:
     from argon2 import PasswordHasher
-    from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+    from argon2.exceptions import (
+        InvalidHashError,
+        VerificationError,
+        VerifyMismatchError,
+    )
 
     _ARGON2_AVAILABLE = True
 except Exception:  # pragma: no cover - dependency missing in a slim install
@@ -176,29 +181,23 @@ __all__ = [
     "ROLES",
     "ROLE_RANK",
     "MIN_PASSWORD_LENGTH",
-    "role_at_least",
     "PasswordPolicyError",
     "check_password_policy",
     "password_strength_label",
     "SecurityConfigurationError",
     "SECRET_MIN_BYTES",
     # opaque sessions (ADR-0010 §1.3)
-    "new_session_token",
-    "hash_session_token",
-    "SESSION_ABSOLUTE_TTL_SECONDS",
     "SESSION_IDLE_TTL_SECONDS",
     # link tokens (ADR-0010 §1.5)
     "create_link_token",
     "decode_link_token",
     "LINK_TTL_SECONDS",
-    "JWT_AUDIENCE",
     "LinkTokenError",
     "InvalidLinkToken",
     "ExpiredLinkToken",
     "WrongPurposeToken",
     "UnknownLinkPurposeError",
     "JWTSecretMissingError",
-    "get_vault",
     "reset_vault",
 ]
 
@@ -293,7 +292,7 @@ def role_at_least(role: str, min_role: str) -> bool:
 # Password hashing (argon2id)
 # --------------------------------------------------------------------------
 
-_ARGON2: Optional[Any] = None
+_ARGON2: Any | None = None
 if _ARGON2_AVAILABLE:
     # OWASP-recommended baseline (m=64 MiB, t=3, p=4). The library defaults are
     # m=64 MiB / t=3 / p=4 as of argon2-cffi 21+, but we set them explicitly so
@@ -347,29 +346,7 @@ def needs_rehash(hashed: str) -> bool:
 
 
 _COMMON_PASSWORDS = frozenset(
-    """
-    123456 password 123456789 12345678 12345 qwerty 1234567 111111 123123
-    abc123 1234567890 000000 iloveyou 1234 1q2w3e4r qwerty123 zaq12wsx
-    dragon sunshine princess letmein welcome monkey football baseball shadow
-    superman batman michael jordan michelle daniel andrew joshua ashley bailey
-    passw0rd password1 password123 p@ssw0rd p@ssword secret admin administrator
-    root toor guest changeme default test testing demo sample temp temporary
-    hello freedom whatever trustno1 master killer mustang access flower hello123
-    qwertyuiop asdfgh asdfghjkl zxcvbnm 1qaz2wsx 1q2w3e qazwsx qwe123
-    love hottie zaq1zaq1 lovely 7777777 121212 654321 666666 696969 888888
-    abcdef abcdefg abcdefgh a1b2c3 a1b2c3d4 abcd1234 abcd123 abcd
-    money bank banking finance credit card1234 internet samsung google facebook
-    computer michelle1 danielle hunter harley ranger jordan23 michelle
-    fuckyou fuckyou1 asshole bullshit iloveu loveme nicole chelsea biteme
-    pepper ginger summer winter autumn spring cookie coffee freedom1 ninja
-    mustang1 corvette ferrari porsche camaro chelsea1 liverpool arsenal chelseafc
-    manchester united chelsea123 arsenal123 liverpool123
-    letmein1 letmein123 welcome1 welcome123 admin123 admin1234 root123
-    qwerty1 qwerty12 qwerty1234 zaq12wsxcde3
-    agency agencyos agency123 mtagency mtadv advertising advertiser campaign
-    campaign1 creative studio studiocreative
-    changeme123 default123 password! Password1 Password123 Welcome1 Welcome123
-    """.split()
+    ["123456", "password", "123456789", "12345678", "12345", "qwerty", "1234567", "111111", "123123", "abc123", "1234567890", "000000", "iloveyou", "1234", "1q2w3e4r", "qwerty123", "zaq12wsx", "dragon", "sunshine", "princess", "letmein", "welcome", "monkey", "football", "baseball", "shadow", "superman", "batman", "michael", "jordan", "michelle", "daniel", "andrew", "joshua", "ashley", "bailey", "passw0rd", "password1", "password123", "p@ssw0rd", "p@ssword", "secret", "admin", "administrator", "root", "toor", "guest", "changeme", "default", "test", "testing", "demo", "sample", "temp", "temporary", "hello", "freedom", "whatever", "trustno1", "master", "killer", "mustang", "access", "flower", "hello123", "qwertyuiop", "asdfgh", "asdfghjkl", "zxcvbnm", "1qaz2wsx", "1q2w3e", "qazwsx", "qwe123", "love", "hottie", "zaq1zaq1", "lovely", "7777777", "121212", "654321", "666666", "696969", "888888", "abcdef", "abcdefg", "abcdefgh", "a1b2c3", "a1b2c3d4", "abcd1234", "abcd123", "abcd", "money", "bank", "banking", "finance", "credit", "card1234", "internet", "samsung", "google", "facebook", "computer", "michelle1", "danielle", "hunter", "harley", "ranger", "jordan23", "michelle", "fuckyou", "fuckyou1", "asshole", "bullshit", "iloveu", "loveme", "nicole", "chelsea", "biteme", "pepper", "ginger", "summer", "winter", "autumn", "spring", "cookie", "coffee", "freedom1", "ninja", "mustang1", "corvette", "ferrari", "porsche", "camaro", "chelsea1", "liverpool", "arsenal", "chelseafc", "manchester", "united", "chelsea123", "arsenal123", "liverpool123", "letmein1", "letmein123", "welcome1", "welcome123", "admin123", "admin1234", "root123", "qwerty1", "qwerty12", "qwerty1234", "zaq12wsxcde3", "agency", "agencyos", "agency123", "mtagency", "mtadv", "advertising", "advertiser", "campaign", "campaign1", "creative", "studio", "studiocreative", "changeme123", "default123", "password!", "Password1", "Password123", "Welcome1", "Welcome123"]
 )
 
 # Cheap "obviously bad" patterns: single repeated char, trivial sequences.
@@ -392,7 +369,7 @@ def _looks_like_sequence(password: str) -> bool:
     return False
 
 
-def password_policy_ok(plain: str) -> List[str]:
+def password_policy_ok(plain: str) -> list[str]:
     """Return a list of human-readable violations. Empty list == acceptable.
 
     Policy (ADR-0007 line 48 + ADR-0010 §1.4, the latter is authoritative):
@@ -400,7 +377,7 @@ def password_policy_ok(plain: str) -> List[str]:
     list, reject trivial sequences, and reject anything that contains the
     account's email local part.
     """
-    problems: List[str] = []
+    problems: list[str] = []
     if not isinstance(plain, str):
         return ["Password must be a string."]
 
@@ -428,7 +405,7 @@ def password_policy_ok(plain: str) -> List[str]:
     return problems
 
 
-def check_password_policy(password: str, *, email: Optional[str] = None) -> None:
+def check_password_policy(password: str, *, email: str | None = None) -> None:
     """Raise ``PasswordPolicyError`` (a ValueError) with a user-safe message.
 
     Returns None when the password is acceptable. Callers convert the error to
@@ -464,7 +441,7 @@ def password_strength_label(password: str) -> str:
 # Access tokens (HS256 JWT)
 # --------------------------------------------------------------------------
 
-_JWT_SECRET_CACHE: Dict[str, str] = {}
+_JWT_SECRET_CACHE: dict[str, str] = {}
 
 
 def _candidate_secrets() -> Iterable[str]:
@@ -502,7 +479,7 @@ def jwt_secret() -> str:
     )
 
 
-def create_access_token(claims: Dict[str, Any]) -> str:
+def create_access_token(claims: dict[str, Any]) -> str:
     """Create a signed access token. `claims` must include `sub`.
 
     Added automatically (overwriting any caller-supplied value): `iat`, `exp`,
@@ -513,8 +490,8 @@ def create_access_token(claims: Dict[str, Any]) -> str:
     if not isinstance(claims, dict) or not claims.get("sub"):
         raise ValueError("claims must be a dict containing a non-empty 'sub'")
 
-    now = datetime.now(timezone.utc)
-    payload: Dict[str, Any] = dict(claims)
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = dict(claims)
     payload["sub"] = str(claims["sub"])
     payload.setdefault("sid", secrets.token_urlsafe(16))
     payload["iat"] = int(now.timestamp())
@@ -526,7 +503,7 @@ def create_access_token(claims: Dict[str, Any]) -> str:
     return _jwt.encode(payload, jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
-def decode_access_token(token: str) -> Optional[Dict[str, Any]]:
+def decode_access_token(token: str) -> dict[str, Any] | None:
     """Verify signature, expiry, issuer, audience and `typ`.
 
     Returns the payload on success and ``None`` for **any** failure — bad
@@ -587,7 +564,7 @@ def generate_totp_secret() -> str:
     return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
 
 
-def _totp_step(secret: str, now: Optional[float] = None) -> int:
+def _totp_step(secret: str, now: float | None = None) -> int:
     padding = "=" * ((8 - len(secret) % 8) % 8)
     raw = base64.b32decode(secret.upper() + padding, casefold=True)
     counter = int((time.time() if now is None else now) // _TOTP_PERIOD)
@@ -598,11 +575,11 @@ def _totp_step(secret: str, now: Optional[float] = None) -> int:
     return code_int % (10 ** _TOTP_DIGITS)
 
 
-def _totp_at(secret: str, now: Optional[float] = None) -> str:
+def _totp_at(secret: str, now: float | None = None) -> str:
     return f"{_totp_step(secret, now):0{_TOTP_DIGITS}d}"
 
 
-def totp_now(secret: str, at: Optional[float] = None) -> str:
+def totp_now(secret: str, at: float | None = None) -> str:
     """Current TOTP code for `secret` (optionally at a fixed unix timestamp)."""
     if not isinstance(secret, str) or not secret:
         raise ValueError("TOTP secret must be a non-empty base32 string")
@@ -682,10 +659,10 @@ def totp_provisioning_uri(secret: str, account_name: str, issuer: str = "Agency 
 _RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no I, O, 0, 1
 
 
-def generate_recovery_codes(n: int = 10) -> List[str]:
+def generate_recovery_codes(n: int = 10) -> list[str]:
     """Return `n` single-use recovery codes formatted XXXX-XXXX-XXXX."""
     n = max(1, int(n))
-    codes: List[str] = []
+    codes: list[str] = []
     for _ in range(n):
         body = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(12))
         codes.append(f"{body[0:4]}-{body[4:8]}-{body[8:12]}")
@@ -725,7 +702,7 @@ def derive_fernet_key(master_key: str, salt_b64: str) -> str:
         raise SecretVaultError("master key is required to derive a vault key")
     try:
         salt = base64.b64decode(salt_b64.encode("ascii"))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise SecretVaultError("vault salt is not valid base64") from exc
     if len(salt) < 16:
         raise SecretVaultError("vault salt must be at least 16 bytes")
@@ -778,15 +755,15 @@ class SecretVault:
 
     def __init__(
         self,
-        key: Optional[str] = None,
-        master_key: Optional[str] = None,
-        salt: Optional[str] = None,
-        auto_salt: Optional[Any] = None,
+        key: str | None = None,
+        master_key: str | None = None,
+        salt: str | None = None,
+        auto_salt: Any | None = None,
     ) -> None:
         from cryptography.fernet import Fernet  # local import keeps module import cheap
 
-        self._salt: Optional[str] = salt
-        resolved_key: Optional[str] = key
+        self._salt: str | None = salt
+        resolved_key: str | None = key
 
         if resolved_key is None and master_key is None:
             env_master = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
@@ -851,7 +828,7 @@ class SecretVault:
 # Lazy vault accessor (request-time construction, memoised)
 # --------------------------------------------------------------------------
 
-_VAULT_INSTANCE: Optional[SecretVault] = None
+_VAULT_INSTANCE: SecretVault | None = None
 
 
 def get_vault(store: Any | None = None) -> SecretVault:

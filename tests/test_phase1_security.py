@@ -8,12 +8,10 @@ docs/adr/0010-phase1-identity-tenancy-implementation.md ("Contract 1").
 from __future__ import annotations
 
 import os
-from typing import Any, Dict
 
 import pytest
 
 from agency_os import security
-
 
 # ---------------------------------------------------------------------------
 # argon2id
@@ -115,9 +113,13 @@ def test_totp_matches_now_and_rejects_wrong_window():
     assert security.verify_totp(secret, now) is True
     # a code from two windows away should fail with window=1
     far_future_code = security.totp_now(secret)
-    import time as _time
+    import base64
+    import hashlib
+
     # manually compute a code two windows ahead
-    import hmac, hashlib, struct, base64
+    import hmac
+    import struct
+    import time as _time
     padding = "=" * ((8 - len(secret) % 8) % 8)
     raw = base64.b32decode(secret.upper() + padding, casefold=True)
     counter = int((_time.time() + 120) // 30)

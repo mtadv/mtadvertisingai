@@ -12,11 +12,9 @@ the dict.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 import httpx
-
-from .base import Completion
 
 
 class ImageAdapter:
@@ -34,9 +32,9 @@ class ImageAdapter:
         api_key: str,
         model: str,
         prompt: str,
-        base_url: Optional[str] = None,
-        size: Optional[str] = None,
-        options: Optional[dict[str, Any]] = None,
+        base_url: str | None = None,
+        size: str | None = None,
+        options: dict[str, Any] | None = None,
         path: str = "/images/generations",
         **kwargs: Any,
     ) -> dict[str, Any]:

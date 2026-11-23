@@ -1,4 +1,9 @@
-from agency_os.print_production.specs import PrintSpec, preflight_report, adapt_aspect_ratio
+from agency_os.print_production.specs import (
+    PrintSpec,
+    adapt_aspect_ratio,
+    preflight_report,
+)
+
 
 def test_a4_300dpi_pixel_dimensions():
     assert PrintSpec(210,297,dpi=300).pixel_dimensions()=={'width_px':2480,'height_px':3508}

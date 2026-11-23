@@ -15,38 +15,37 @@ Notes
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
-from typing import Any, List, Optional
 
 __all__ = [
-    "SignupRequest",
-    "SignupResponse",
-    "LoginRequest",
-    "LoginResponse",
-    "RefreshRequest",
-    "RefreshResponse",
-    "MFASignupRequest",
-    "MFAVerifyRequest",
-    "MFAVerifyResponse",
-    "RecoveryCodeRequest",
-    "RecoveryCodeVerifyRequest",
+    "AuthErrorResponse",
+    "CreateWorkspaceRequest",
+    "CreateWorkspaceResponse",
+    "EmailVerificationConfirmRequest",
+    "EmailVerificationRequest",
     "InviteMemberRequest",
     "InviteMemberResponse",
     "ListMembersResponse",
-    "WorkspaceMemberOut",
-    "CreateWorkspaceRequest",
-    "CreateWorkspaceResponse",
-    "PasswordResetRequest",
+    "LoginRequest",
+    "LoginResponse",
+    "MFASignupRequest",
+    "MFAVerifyRequest",
+    "MFAVerifyResponse",
     "PasswordResetConfirmRequest",
-    "EmailVerificationRequest",
-    "EmailVerificationConfirmRequest",
-    "AuthErrorResponse",
+    "PasswordResetRequest",
+    "RecoveryCodeRequest",
+    "RecoveryCodeVerifyRequest",
+    "RefreshRequest",
+    "RefreshResponse",
+    "SignupRequest",
+    "SignupResponse",
+    "WorkspaceMemberOut",
 ]
 
 
 class SignupRequest(BaseModel):
     email: str = Field(..., description="Must be verified before Stripe Checkout.")
     password: str = Field(..., min_length=12)
-    name: Optional[str] = Field(default=None, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
 
 
 class SignupResponse(BaseModel):
@@ -65,8 +64,8 @@ class LoginResponse(BaseModel):
     access_token: str  # opaque session token, base64url
     token_type: str = "bearer"
     mfa_required: bool
-    workspace_id: Optional[str] = None  # first workspace the user is a member of
-    roles: List[str] = Field(default_factory=list)
+    workspace_id: str | None = None  # first workspace the user is a member of
+    roles: list[str] = Field(default_factory=list)
 
 
 class RefreshRequest(BaseModel):
@@ -87,8 +86,8 @@ class MFAVerifyRequest(BaseModel):
 
 class MFAVerifyResponse(BaseModel):
     mfa_enrolled: bool
-    provisioning_uri: Optional[str] = None
-    recovery_codes: Optional[List[str]] = None  # shown once, never again
+    provisioning_uri: str | None = None
+    recovery_codes: list[str] | None = None  # shown once, never again
 
 
 class RecoveryCodeRequest(BaseModel):
@@ -112,13 +111,13 @@ class InviteMemberResponse(BaseModel):
 
 
 class ListMembersResponse(BaseModel):
-    members: List["WorkspaceMemberOut"]
+    members: list[WorkspaceMemberOut]
 
 
 class WorkspaceMemberOut(BaseModel):
     user_id: str
     email: str
-    name: Optional[str]
+    name: str | None
     role: str
     status: str  # 'invited' | 'active' | 'disabled'
     created_at: str
@@ -126,7 +125,7 @@ class WorkspaceMemberOut(BaseModel):
 
 class CreateWorkspaceRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
-    slug: Optional[str] = Field(default=None, max_length=60)
+    slug: str | None = Field(default=None, max_length=60)
 
 
 class CreateWorkspaceResponse(BaseModel):
@@ -134,7 +133,7 @@ class CreateWorkspaceResponse(BaseModel):
     name: str
     slug: str
     status: str  # 'pending' until Stripe webhook provisions
-    plan: Optional[str]
+    plan: str | None
 
 
 class PasswordResetRequest(BaseModel):
@@ -156,7 +155,7 @@ class EmailVerificationConfirmRequest(BaseModel):
 
 class AuthErrorResponse(BaseModel):
     error: str
-    detail: Optional[str] = None
+    detail: str | None = None
 
 
 # Forward reference resolution for nested lists.

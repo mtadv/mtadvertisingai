@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import random
 from collections import deque
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+from ..config import DEFAULT_PROVIDER
 from ..models import new_id
-from ..security import Principal, SecretVault
-from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
 from ..providers.gateway import ProviderGateway
-from .executor import StepExecutor, STEP_TIMEOUT_SECONDS
+from ..security import Principal
+from .executor import StepExecutor
 
 # Concurrency cap for ready steps executed in parallel within a single workspace.
 # Override with AGENCY_MAX_PARALLEL_STEPS (ADR-0011 §a / Decision 2).
@@ -249,7 +248,7 @@ class DAGScheduler:
                         # Step finally failed: mark failed + block dependents.
                         await self.store.update_step(
                             sid, 'failed', task_id=step.get('task_id'),
-                            result={'error': str(exc), 'failed_at': datetime.now(timezone.utc).isoformat()},
+                            result={'error': str(exc), 'failed_at': datetime.now(UTC).isoformat()},
                         )
                         await self.store.update_task(
                             step.get('task_id'), 'failed', {'error': str(exc)}

@@ -1,33 +1,48 @@
 from __future__ import annotations
 
 import json
-from typing import Optional
-from fastapi import FastAPI, HTTPException, Depends, Request, Response
-from fastapi.responses import HTMLResponse, FileResponse
-from .models import TaskRequest, ProviderKeyRequest, MediaGenerationRequest, ApprovalRequest, ClientRequest, ClientUpdateRequest, new_id
-from .models_phase1 import (
-    SignupRequest, SignupResponse, LoginRequest, LoginResponse,
-    RefreshRequest, RefreshResponse, MFASignupRequest, MFAVerifyRequest, MFAVerifyResponse,
-    RecoveryCodeRequest, InviteMemberRequest, InviteMemberResponse,
-    ListMembersResponse, CreateWorkspaceRequest, CreateWorkspaceResponse,
-    PasswordResetRequest, PasswordResetConfirmRequest,
-    EmailVerificationRequest, EmailVerificationConfirmRequest, AuthErrorResponse,
-)
-from .registry import Registry
-from .storage import Store
-from .security import (
-    hash_password, verify_password, create_access_token, decode_access_token,
-    hash_token, generate_opaque_token, totp_now, verify_totp, totp_provisioning_uri,
-    generate_recovery_codes, hash_recovery_code, password_policy_ok, PasswordPolicyError,
-    SecretVaultError, Principal, new_session_token, hash_session_token,
-    SESSION_COOKIE_NAME, SESSION_ABSOLUTE_TTL_SECONDS, SESSION_IDLE_TTL_SECONDS,
-    role_at_least, get_vault,
-)
-from .orchestration.runtime import AgentRuntime
-from .print_production.specs import PrintSpec, preflight_report, adapt_aspect_ratio
-from .orchestration.mesh import AgentMesh
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse
+
+from .models import (
+    ApprovalRequest,
+    ClientRequest,
+    ClientUpdateRequest,
+    MediaGenerationRequest,
+    ProviderKeyRequest,
+    TaskRequest,
+    new_id,
+)
+from .models_phase1 import (
+    EmailVerificationConfirmRequest,
+    LoginRequest,
+    LoginResponse,
+    SignupRequest,
+    SignupResponse,
+)
+from .orchestration.mesh import AgentMesh
+from .orchestration.runtime import AgentRuntime
+from .print_production.specs import PrintSpec, adapt_aspect_ratio, preflight_report
+from .registry import Registry
+from .security import (
+    SESSION_ABSOLUTE_TTL_SECONDS,
+    SESSION_COOKIE_NAME,
+    SESSION_IDLE_TTL_SECONDS,
+    Principal,
+    generate_opaque_token,
+    get_vault,
+    hash_password,
+    hash_session_token,
+    hash_token,
+    new_session_token,
+    password_policy_ok,
+    role_at_least,
+    verify_password,
+)
+from .storage import Store
 
 app = FastAPI(title='AI Advertising Agency OS', version='0.1.0', description='Starter API for a provider-independent full-service advertising agency.')
 registry = Registry(); store = Store(); runtime = AgentRuntime(registry, store); mesh = AgentMesh(registry, store)
@@ -53,7 +68,7 @@ async def require_session(request: Request, response: Response) -> Principal:
         clear_session_cookie(response)
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if session.get('revoked_at'):
         clear_session_cookie(response)
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -183,7 +198,7 @@ async def signup(req: SignupRequest, response: Response):
         'id': new_id('ev'),
         'user_id': user_id,
         'token_hash': hash_token(email_verify_token),
-        'expires_at': (datetime.now(timezone.utc) + timedelta(hours=48)).isoformat(),
+        'expires_at': (datetime.now(UTC) + timedelta(hours=48)).isoformat(),
     })
     # TODO: send email containing email_verify_token (via SES, marketing@mtadv.com)
     return SignupResponse(
@@ -217,10 +232,10 @@ async def login(req: LoginRequest, response: Response):
         'user_id': user['id'],
         'token_hash': hash_session_token(raw_token),
         'workspace_id': None,
-        'expires_at': (datetime.now(timezone.utc) + timedelta(seconds=SESSION_ABSOLUTE_TTL_SECONDS)).isoformat(),
-        'idle_expires_at': (datetime.now(timezone.utc) + timedelta(seconds=SESSION_IDLE_TTL_SECONDS)).isoformat(),
+        'expires_at': (datetime.now(UTC) + timedelta(seconds=SESSION_ABSOLUTE_TTL_SECONDS)).isoformat(),
+        'idle_expires_at': (datetime.now(UTC) + timedelta(seconds=SESSION_IDLE_TTL_SECONDS)).isoformat(),
     })
-    await store.update_user(user['id'], {'last_login_at': datetime.now(timezone.utc).isoformat()})
+    await store.update_user(user['id'], {'last_login_at': datetime.now(UTC).isoformat()})
 
     memberships = await store.list_workspace_members_for_user(user['id'])
     roles_by_ws = {m['workspace_id']: m['role'] for m in memberships}
@@ -254,7 +269,7 @@ def health():
     return {'status': 'ok', 'agents': len(registry.agents), 'departments': len({a['department'] for a in registry.agents})}
 
 @app.get('/agents')
-def agents(department: Optional[str] = None):
+def agents(department: str | None = None):
     return registry.list_agents(department)
 
 @app.get('/agents/{role_id}')
@@ -446,7 +461,7 @@ async def generate_video(req: MediaGenerationRequest, principal: Principal = Dep
 
 
 @app.get('/media/jobs')
-async def media_jobs(principal: Principal = Depends(require_role('workspace_member')), workflow_id: Optional[str] = None, response: Response = None):
+async def media_jobs(principal: Principal = Depends(require_role('workspace_member')), workflow_id: str | None = None, response: Response = None):
     ws = principal.workspace_id
     return await store.list_media_jobs(ws, workflow_id)
 
@@ -469,7 +484,7 @@ async def create_task(req: TaskRequest, principal: Principal = Depends(require_r
 
 
 @app.post('/tasks/{task_id}/run')
-async def run_task(task_id: str, provider_id: Optional[str] = None, model: Optional[str] = None, principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
+async def run_task(task_id: str, provider_id: str | None = None, model: str | None = None, principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
     ws = principal.workspace_id
     task = await store.get_task(task_id, workspace_id=ws)
     if not task:
@@ -580,7 +595,7 @@ async def create_full_campaign(payload: dict, principal: Principal = Depends(req
 
 
 @app.post('/workflows/{workflow_id}/run')
-async def run_full_campaign(workflow_id: str, provider_id: Optional[str] = None, model: Optional[str] = None, principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
+async def run_full_campaign(workflow_id: str, provider_id: str | None = None, model: str | None = None, principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
     ws = principal.workspace_id
     workflow = await store.get_workflow(workflow_id, workspace_id=ws)
     if not workflow:
@@ -610,13 +625,13 @@ async def workflows(principal: Principal = Depends(require_role('workspace_membe
 
 
 @app.get('/events')
-async def events(principal: Principal = Depends(require_role('workspace_member')), workflow_id: Optional[str] = None, response: Response = None):
+async def events(principal: Principal = Depends(require_role('workspace_member')), workflow_id: str | None = None, response: Response = None):
     ws = principal.workspace_id
     return await store.list_events(ws, workflow_id)
 
 
 @app.get('/messages')
-async def messages(principal: Principal = Depends(require_role('workspace_member')), workflow_id: Optional[str] = None, response: Response = None):
+async def messages(principal: Principal = Depends(require_role('workspace_member')), workflow_id: str | None = None, response: Response = None):
     ws = principal.workspace_id
     return await store.list_messages(ws, workflow_id)
 
@@ -639,7 +654,7 @@ async def send_agent_message(payload: dict, principal: Principal = Depends(requi
 
 
 @app.get('/artifacts')
-async def artifacts(principal: Principal = Depends(require_role('workspace_member')), workflow_id: Optional[str] = None, response: Response = None):
+async def artifacts(principal: Principal = Depends(require_role('workspace_member')), workflow_id: str | None = None, response: Response = None):
     ws = principal.workspace_id
     return await store.list_artifacts(ws, workflow_id)
 

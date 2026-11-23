@@ -1,8 +1,9 @@
-from .openai_compatible import OpenAICompatibleProvider
 from .anthropic import AnthropicProvider
 from .gemini import GeminiProvider
 from .image_adapter import ImageAdapter
+from .openai_compatible import OpenAICompatibleProvider
 from .video_adapter import VideoAdapter
+
 
 class ProviderGateway:
     def __init__(self):

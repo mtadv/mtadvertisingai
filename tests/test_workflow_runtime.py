@@ -28,14 +28,13 @@ Runtime behaviour under test:
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict
+from typing import Any
 
 import pytest
 
-from agency_os.orchestration.mesh import AgentMesh, CAMPAIGN_STEPS
+from agency_os.orchestration.mesh import CAMPAIGN_STEPS, AgentMesh
 from agency_os.providers.base import Completion
 from agency_os.storage import Store
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -61,7 +60,7 @@ class CountingGateway:
     def __init__(self, response=None, fail_times=None):
         self._response = response or STRUCTURED
         self.fail_times = dict(fail_times or {})  # role_id -> times to fail
-        self._fail_count: Dict[str, int] = {}
+        self._fail_count: dict[str, int] = {}
         self.calls = []
 
     async def run(self, kind, **kwargs):
@@ -85,7 +84,7 @@ def _requires_runtime(mesh: AgentMesh) -> None:
         )
 
 
-async def _get_step(store: Store, wf_id: str, step_id: str) -> Dict[str, Any] | None:
+async def _get_step(store: Store, wf_id: str, step_id: str) -> dict[str, Any] | None:
     """Fetch a single workflow step by id within a workflow."""
     wf = await store.get_workflow(wf_id)
     if not wf:
@@ -247,7 +246,7 @@ async def test_per_step_timeout_marks_failed(mesh, workflow_a, provider):
             ),
             timeout=5,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pytest.skip(
             "run_step per-step timeout not yet wired to a testable clock; "
             "test deferred until the implementation surfaces a timeout knob"

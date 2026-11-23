@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from math import ceil
+
 
 @dataclass
 class PrintSpec:

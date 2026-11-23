@@ -16,11 +16,9 @@ handler can consume it without change.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 import httpx
-
-from .base import Completion
 
 
 class VideoAdapter:
@@ -38,9 +36,9 @@ class VideoAdapter:
         api_key: str,
         model: str,
         prompt: str,
-        base_url: Optional[str] = None,
-        duration_seconds: Optional[int] = None,
-        options: Optional[dict[str, Any]] = None,
+        base_url: str | None = None,
+        duration_seconds: int | None = None,
+        options: dict[str, Any] | None = None,
         path: str = "/videos",
         **kwargs: Any,
     ) -> dict[str, Any]:
