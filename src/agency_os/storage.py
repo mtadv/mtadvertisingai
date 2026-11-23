@@ -6,7 +6,7 @@ from typing import Optional
 from datetime import datetime, timedelta
 from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
-from .config import DB_PATH
+from .config import AGENCY_DATABASE_URL, DB_PATH
 
 
 def _ensure_column(conn, table: str, column_def: str) -> None:
@@ -42,7 +42,14 @@ def _ensure_column(conn, table: str, column_def: str) -> None:
 
 class Store:
     def __init__(self, path: Optional[str] = None):
-        self.path = path or DB_PATH
+        if path is None:
+            # Use the DATABASE_URL env var (PostgreSQL via asyncpg) when set,
+            # otherwise fall back to the SQLite DB_PATH.
+            self.path = AGENCY_DATABASE_URL or DB_PATH
+        else:
+            # Explicitly passed path takes precedence, as today.
+            self.path = path
+
         # Determine if we use SQLite or PostgreSQL based on the connection string format
         if self.path.startswith("postgresql+asyncpg://"):
             self.engine = create_async_engine(self.path, echo=False)
@@ -53,8 +60,16 @@ class Store:
 
         self.async_session = async_sessionmaker(self.engine, expire_on_commit=False)
 
-        # For initialization (which is typically sync/one-time), we use a sync engine
-        sync_url = self.path.replace("postgresql+asyncpg://", "postgresql://") if "postgresql" in self.path else f"sqlite:///{os.path.abspath(self.path)}"
+        # For initialization (which is typically sync/one-time), we use a sync engine.
+        # Map async dialect URLs to their sync counterparts for init_db().
+        if self.path.startswith("postgresql+asyncpg://"):
+            sync_url = self.path.replace("postgresql+asyncpg://", "postgresql://", 1)
+        elif self.path.startswith("sqlite+aiosqlite:///"):
+            sync_url = self.path.replace("sqlite+aiosqlite:///", "sqlite:///", 1)
+        else:
+            # Plain file path (SQLite default or explicitly passed path):
+            # build a proper sqlite:/// URL with an absolute path.
+            sync_url = f"sqlite:///{os.path.abspath(self.path)}"
         self.sync_engine = create_engine(sync_url)
         self.init_db()
 

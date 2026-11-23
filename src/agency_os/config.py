@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 DB_PATH = os.getenv("AGENCY_DATABASE_PATH", "./agency_os.db")
+AGENCY_DATABASE_URL = os.getenv("AGENCY_DATABASE_URL", "")
 AGENT_CATALOG = Path(os.getenv("AGENCY_AGENT_CATALOG", "./data/agents.json"))
 SKILL_CATALOG = Path(os.getenv("AGENCY_SKILL_CATALOG", "./data/skills.json"))
 MASTER_KEY = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
