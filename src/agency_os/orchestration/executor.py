@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..models import new_id
-from ..security import Principal, SecretVault
+from ..security import Principal, SecretVault, get_vault
 from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
 from ..providers.gateway import ProviderGateway
 
@@ -31,12 +31,13 @@ class StepExecutor:
     a failure.
     """
 
-    def __init__(self, registry, store, gateway=None):
+    def __init__(self, registry, store, gateway=None, principal: Optional[Principal] = None):
         self.registry = registry
         self.store = store
         self.gateway = gateway or ProviderGateway()
+        self.principal = principal
 
-    async def execute_step(self, step: dict, workflow: dict, provider_id: str, model: str) -> dict:
+    async def execute_step(self, step: dict, workflow: dict, principal: Optional[Principal], provider_id: str, model: str) -> dict:
         """Run one attempt of `step` within `workflow`.
 
         Returns a result dict on success. Raises on provider/transient failure so the
@@ -46,7 +47,7 @@ class StepExecutor:
         # Tenancy: verify the caller is a member of the step's workspace before
         # touching credentials or decrypting keys (Finding 1 / Finding 4).
         workspace = step.get('workspace_id') or workflow.get('workspace_id')
-        if workspace is not None and principal.workspace_id != workspace:
+        if workspace is not None and principal is not None and principal.workspace_id != workspace:
             raise KeyError('Step not found')
         role_id = step['role_id']
         role = self.registry.get_agent(role_id)
@@ -55,7 +56,8 @@ class StepExecutor:
         credential = await self.store.get_provider(workspace, provider_id)
         if not credential:
             raise RuntimeError(f"Connect provider '{provider_id}' to workspace '{workspace}' first")
-        api_key = SecretVault().decrypt(credential['encrypted_key'])
+        vault = get_vault(self.store)
+        api_key = vault.decrypt(credential['encrypted_key'])
         profile = await self.store.get_provider_profile(workspace, provider_id)
         kind = profile['provider_kind']
         chosen_model = model or credential.get('default_model') or DEFAULT_MODEL

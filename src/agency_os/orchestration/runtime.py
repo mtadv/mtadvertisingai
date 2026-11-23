@@ -16,7 +16,7 @@ from typing import Optional
 
 from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
 from ..registry import Registry
-from ..security import Principal, SecretVault
+from ..security import Principal, SecretVault, get_vault
 from ..storage import Store
 from ..providers.gateway import ProviderGateway
 
@@ -55,7 +55,8 @@ class AgentRuntime:
         credential = await self.store.get_provider(task['workspace_id'], provider_id)
         if not credential:
             raise RuntimeError(f"No API key configured for provider '{provider_id}' in workspace '{task['workspace_id']}'")
-        api_key = SecretVault().decrypt(credential['encrypted_key'])
+        vault = get_vault(self.store)
+        api_key = vault.decrypt(credential['encrypted_key'])
         provider_kind = (await self.store.get_provider_profile(task['workspace_id'], provider_id))['provider_kind']
         chosen_model = model or credential.get('default_model') or DEFAULT_MODEL
         user_payload = {

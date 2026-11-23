@@ -581,14 +581,12 @@ async def create_full_campaign(payload: dict, principal: Principal = Depends(req
 
 @app.post('/workflows/{workflow_id}/run')
 async def run_full_campaign(workflow_id: str, provider_id: Optional[str] = None, model: Optional[str] = None, principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
-    workflow = await store.get_workflow(workflow_id)
+    ws = principal.workspace_id
+    workflow = await store.get_workflow(workflow_id, workspace_id=ws)
     if not workflow:
         raise HTTPException(404, 'Workflow not found')
-    ws = principal.workspace_id
-    if workflow.get('workspace_id') != ws:
-        raise HTTPException(404, 'Workflow not found')
     try:
-        return await mesh.run_campaign(workflow_id, provider_id, model)
+        return await mesh.run_campaign(workflow_id, provider_id, model, principal=principal)
     except KeyError as e:
         raise HTTPException(404, str(e))
     except Exception as e:
@@ -598,8 +596,8 @@ async def run_full_campaign(workflow_id: str, provider_id: Optional[str] = None,
 @app.get('/workflows/{workflow_id}')
 async def get_workflow(workflow_id: str, principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
     ws = principal.workspace_id
-    result = await store.get_workflow(workflow_id)
-    if not result or result.get('workspace_id') != ws:
+    result = await store.get_workflow(workflow_id, workspace_id=ws)
+    if not result:
         raise HTTPException(404, 'Workflow not found')
     result['pending_approval'] = await store.pending_workflow_approval(workflow_id)
     return result

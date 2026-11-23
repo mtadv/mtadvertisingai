@@ -1,10 +1,18 @@
 from .openai_compatible import OpenAICompatibleProvider
 from .anthropic import AnthropicProvider
 from .gemini import GeminiProvider
+from .image_adapter import ImageAdapter
+from .video_adapter import VideoAdapter
 
 class ProviderGateway:
     def __init__(self):
-        self.adapters={'openai_compatible':OpenAICompatibleProvider(),'anthropic':AnthropicProvider(),'google':GeminiProvider()}
+        self.adapters={
+            'openai_compatible': OpenAICompatibleProvider(),
+            'anthropic': AnthropicProvider(),
+            'google': GeminiProvider(),
+            'image': ImageAdapter(),
+            'video': VideoAdapter(),
+        }
     def adapter(self, kind: str):
         if kind not in self.adapters: raise ValueError(f"No adapter registered for provider kind: {kind}")
         return self.adapters[kind]
