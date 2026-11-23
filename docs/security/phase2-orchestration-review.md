@@ -105,7 +105,7 @@
 - The decrypted `api_key` is passed only to `self.gateway.run(...)` (mesh.py:80, runtime.py:28).
 - The `output` dict at mesh.py:81-83 (`text`, `structured`, `provider`, `model`, `usage`, `role_id`, `role`) and runtime.py:29 (`text`, `provider`, `model`, `usage`, `role_id`) **does not** include the key. Verified by reading both files.
 - No `logging`/`logger`/`log.` calls exist anywhere in `src/agency_os/orchestration/` or `src/agency_os/storage.py` (grep returned no results). The key is not logged by the orchestration layer.
-- **UNVERIFIED:** Whether `ProviderGateway.run` (in `src/agency_os/providers/gateway.py`, not in scope for this review) logs the `api_key` parameter internally. Must be confirmed before Phase 2 ships.
+- **VERIFIED (2026-11-23):** `ProviderGateway.run` (`src/agency_os/providers/gateway.py:11-12`) delegates to `self.adapter(kind).complete(**kwargs)` with no logging. No provider file (`gateway.py`, `openai_compatible.py`, `anthropic.py`, `gemini.py`, `base.py`) contains any `logging`/`logger`/`log.`/`print`/`debug`/`info`/`warning`/`error` call. `api_key` is used only in HTTP headers (`Authorization: Bearer`, `x-api-key`) or the Gemini URL query param sent to the upstream provider — never logged. Request/response bodies are not logged. **Finding #6 is confirmed clean: no decrypted `api_key` logging internally.**
 
 ## 5. `run_step` bypass (reviewed, not a Top 5 finding)
 
@@ -147,7 +147,7 @@ The orchestration layer currently enforces tenancy and the client-approval bound
 
 ## 9. Items marked UNVERIFIED
 
-1. Whether `ProviderGateway.run` logs the decrypted `api_key` internally (`src/agency_os/providers/gateway.py` was not in scope for this review).
+1. Whether `ProviderGateway.run` logs the decrypted `api_key` internally — **VERIFIED clean (2026-11-23)**; see §4 credential exposure. `src/agency_os/providers/gateway.py` and all provider adapters contain no logging calls; `api_key` is only sent to upstream providers, never logged.
 2. Whether any non-API caller currently invokes `mesh.run_campaign`, `AgentRuntime.execute`, `store.get_task`, `store.get_workflow`, or `store.send_message` directly and bypasses route-level workspace checks (only `tests/test_mesh_catalog.py` calls `mesh.run_campaign` directly, with workspace `'w'`).
 3. Whether `store.get_session_by_hash`, `store.get_user_by_id`, `store.list_workspace_members_for_user`, `store.get_workspace_member`, `store.list_workflows`, `store.list_events`, `store.list_artifacts`, `store.save_provider`, `store.get_provider`, `store.get_provider_profile` enforce workspace scoping at the storage layer (not read in full for this review; only workflow/task/step/approval methods ~lines 141-227 were reviewed per the brief).
 

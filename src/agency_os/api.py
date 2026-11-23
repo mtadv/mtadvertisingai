@@ -471,11 +471,11 @@ async def create_task(req: TaskRequest, principal: Principal = Depends(require_r
 @app.post('/tasks/{task_id}/run')
 async def run_task(task_id: str, provider_id: Optional[str] = None, model: Optional[str] = None, principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
     ws = principal.workspace_id
-    task = await store.get_task(task_id)
-    if not task or task.get('workspace_id') != ws:
+    task = await store.get_task(task_id, workspace_id=ws)
+    if not task:
         raise HTTPException(404, 'Task not found')
     try:
-        return await runtime.execute(task_id, provider_id, model)
+        return await runtime.execute(task_id, principal, provider_id, model)
     except KeyError as e:
         raise HTTPException(404, str(e))
     except Exception as e:
@@ -496,8 +496,8 @@ async def plan_campaign(principal: Principal = Depends(require_role('workspace_m
 @app.post('/tasks/{task_id}/request-approval')
 async def request_approval(task_id: str, action: str, requested_by: str = 'agent', principal: Principal = Depends(require_role('workspace_member')), response: Response = None):
     ws = principal.workspace_id
-    task = await store.get_task(task_id)
-    if not task or task.get('workspace_id') != ws:
+    task = await store.get_task(task_id, workspace_id=ws)
+    if not task:
         raise HTTPException(404, 'Task not found')
     approval = {'id': new_id('approval'), 'task_id': task_id, 'action': action, 'requested_by': requested_by, 'workspace_id': ws}
     await store.create_approval(approval)
@@ -508,7 +508,9 @@ async def request_approval(task_id: str, action: str, requested_by: str = 'agent
 @app.post('/approvals/{approval_id}/decision')
 async def decide(approval_id: str, req: ApprovalRequest, principal: Principal = Depends(require_role('client_approver')), response: Response = None):
     status = 'approved' if req.decision == 'approve' else 'rejected'
-    approval = await store.decide_approval(approval_id, req.approved_by, status, req.note)
+    # Finding 2: approved_by is set server-side from the authenticated Principal,
+    # never from the client-supplied req.approved_by.
+    approval = await store.decide_approval(approval_id, principal.user_id, status, req.note)
     if not approval:
         raise HTTPException(409, 'Approval is missing or was already decided')
 
@@ -518,13 +520,13 @@ async def decide(approval_id: str, req: ApprovalRequest, principal: Principal = 
 
     workflow_id = approval.get('workflow_id')
     if workflow_id:
-        workflow = await store.get_workflow(workflow_id)
-        if workflow and workflow.get('workspace_id') == ws:
+        workflow = await store.get_workflow(workflow_id, workspace_id=ws)
+        if workflow:
             await store.update_workflow(workflow_id, 'client_approved' if status == 'approved' else 'revision_requested', {
                 'approval_id': approval_id, 'decision': status, 'note': req.note,
                 'next_step': 'Prepare an authorized execution request; external execution remains unavailable until a live connector is implemented.' if status == 'approved' else 'Revise the campaign or create a new revision workflow.',
             })
-    await store.event(ws, req.approved_by, 'approval.decided', {'approval_id': approval_id, 'status': status, 'note': req.note})
+    await store.event(ws, principal.user_id, 'approval.decided', {'approval_id': approval_id, 'status': status, 'note': req.note})
     return {'approval_id': approval_id, 'status': status, 'workflow_id': workflow_id}
 
 

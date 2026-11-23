@@ -124,18 +124,26 @@ class AgentMesh:
         return await self.store.get_workflow(workflow_id)
 
     # ------------------------------------------------------------------ run
-    async def run_campaign(self, workflow_id, provider_id=None, model=None, stop_on_review=True):
-        wf = await self.store.get_workflow(workflow_id)
+    async def run_campaign(self, workflow_id, provider_id=None, model=None, principal: Principal | None = None):
+        wf = await self.store.get_workflow(workflow_id, workspace_id=(principal.workspace_id if principal else None))
         if not wf:
             raise KeyError('Workflow not found')
 
-        # Tenancy: caller's mesh instance is bound to a workspace (set by
-        # create_campaign). Reject cross-workspace access with 404-equivalent.
-        if self._workspace_id is not None and wf.get('workspace_id') != self._workspace_id:
-            raise KeyError('Workflow not found')
+        # Tenancy: verify the caller is a member of the workflow's workspace
+        # before touching credentials, messages, or events (Finding 4).
+        if principal is not None and principal.workspace_id is not None:
+            workspace = wf.get('workspace_id')
+            if workspace != principal.workspace_id:
+                raise KeyError('Workflow not found')
 
-        # Human decision boundary: no duplicate agent run.
-        if wf['status'] in ('awaiting_client_approval', 'client_approved', 'revision_requested', 'completed', 'cancelled'):
+        # Human decision boundary: no duplicate agent run. failed / blocked /
+        # needs_attention are non-re-runnable without an explicit, audited
+        # resume action (Finding 3).
+        boundary_states = (
+            'awaiting_client_approval', 'client_approved', 'revision_requested',
+            'completed', 'cancelled', 'failed', 'blocked', 'needs_attention',
+        )
+        if wf['status'] in boundary_states:
             return {
                 'workflow_id': workflow_id,
                 'status': wf['status'],
@@ -143,18 +151,25 @@ class AgentMesh:
                 'message': 'This workflow is at a human decision boundary; no duplicate agent run was started.',
             }
 
-        scheduler = DAGScheduler(self, self.store, self.registry, self.gateway)
+        scheduler = DAGScheduler(self, self.store, self.registry, self.gateway, principal=principal)
         return await scheduler.schedule(workflow_id, provider_id, model)
 
-    async def run_step(self, workflow_id, step_id, provider_id=None, model=None):
+    async def run_step(self, workflow_id, step_id, provider_id=None, model=None, principal: Principal | None = None):
         """Run a single step (used for revision re-run and retry) with retries.
 
         Retries up to max_retries (3) with backoff on provider/transient failures
         before marking the step ``failed``.
+
+        Tenancy: verifies the caller is a member of the workflow's workspace
+        before touching credentials or decrypting keys (Finding 1 / Finding 4).
         """
-        wf = await self.store.get_workflow(workflow_id)
+        wf = await self.store.get_workflow(workflow_id, workspace_id=(principal.workspace_id if principal else None))
         if not wf:
             raise KeyError('Workflow not found')
+        if principal is not None and principal.workspace_id is not None:
+            workspace = wf.get('workspace_id')
+            if workspace != principal.workspace_id:
+                raise KeyError('Workflow not found')
         step = next((s for s in wf.get('steps', []) if s['id'] == step_id), None)
         if not step:
             raise KeyError('Step not found')
@@ -164,7 +179,7 @@ class AgentMesh:
         last_exc = None
         for attempt in range(max_retries):
             try:
-                return await executor.execute_step(step, wf, provider_id or DEFAULT_PROVIDER, model)
+                return await executor.execute_step(step, wf, principal, provider_id or DEFAULT_PROVIDER, model)
             except Exception as exc:
                 last_exc = exc
                 retry_count = attempt + 1
@@ -182,11 +197,15 @@ class AgentMesh:
                 await asyncio.sleep(0.1 * (attempt + 1))  # small test backoff
         raise last_exc if last_exc else RuntimeError('step failed')
 
-    async def get_ready_steps(self, workflow_id):
+    async def get_ready_steps(self, workflow_id, principal: Principal | None = None):
         """Steps whose dependencies are met and not yet run."""
-        wf = await self.store.get_workflow(workflow_id)
+        wf = await self.store.get_workflow(workflow_id, workspace_id=(principal.workspace_id if principal else None))
         if not wf:
             raise KeyError('Workflow not found')
+        if principal is not None and principal.workspace_id is not None:
+            workspace = wf.get('workspace_id')
+            if workspace != principal.workspace_id:
+                raise KeyError('Workflow not found')
         steps = list(wf.get('steps', []))
         step_by_id = {s['id']: s for s in steps}
         role_to_step = {s['role_id']: s['id'] for s in steps}
@@ -231,20 +250,21 @@ class AgentMesh:
         return ready
 
     # --------------------------------------------------------------- revision
-    async def request_revision(self, workflow_id, from_step_id, to_step_id, feedback):
+    async def request_revision(self, workflow_id, from_step_id, to_step_id, feedback, principal: Principal | None = None):
         """Trigger a bounded quality revision loop (ADR-0011 §b).
 
         Only agent_19 / agent_69 may trigger. Creates a new revision step node
         (revision_of -> from_step_id) and re-points dependents of to_step_id at it.
         """
-        wf = await self.store.get_workflow(workflow_id)
+        wf = await self.store.get_workflow(workflow_id, workspace_id=(principal.workspace_id if principal else None))
         if not wf:
             raise KeyError('Workflow not found')
 
-        # Tenancy: caller's mesh instance is bound to a workspace (set by
-        # create_campaign). Reject cross-workspace access with 404-equivalent.
-        if self._workspace_id is not None and wf.get('workspace_id') != self._workspace_id:
-            raise KeyError('Workflow not found')
+        # Tenancy: verify the caller is a member of the workflow's workspace (Finding 4).
+        if principal is not None and principal.workspace_id is not None:
+            workspace = wf.get('workspace_id')
+            if workspace != principal.workspace_id:
+                raise KeyError('Workflow not found')
 
         if wf['status'] in ('awaiting_client_approval', 'client_approved', 'revision_requested', 'completed', 'cancelled'):
             raise ValueError('revision_not_allowed: revisions are closed at the client-approval boundary')
@@ -322,15 +342,16 @@ class AgentMesh:
         }
 
     # ------------------------------------------------------------ cancellation
-    async def cancel_campaign(self, workflow_id):
-        wf = await self.store.get_workflow(workflow_id)
+    async def cancel_campaign(self, workflow_id, principal: Principal | None = None):
+        wf = await self.store.get_workflow(workflow_id, workspace_id=(principal.workspace_id if principal else None))
         if not wf:
             raise KeyError('Workflow not found')
 
-        # Tenancy: caller's mesh instance is bound to a workspace (set by
-        # create_campaign). Reject cross-workspace access with 404-equivalent.
-        if self._workspace_id is not None and wf.get('workspace_id') != self._workspace_id:
-            raise KeyError('Workflow not found')
+        # Tenancy: verify the caller is a member of the workflow's workspace (Finding 4).
+        if principal is not None and principal.workspace_id is not None:
+            workspace = wf.get('workspace_id')
+            if workspace != principal.workspace_id:
+                raise KeyError('Workflow not found')
 
         now = datetime.now(timezone.utc).isoformat()
         await self.store.update_workflow(workflow_id, 'cancelling', {'cancellation_requested_at': now})

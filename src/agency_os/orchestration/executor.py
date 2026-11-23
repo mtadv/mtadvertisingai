@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from ..models import new_id
-from ..security import SecretVault
+from ..security import Principal, SecretVault
 from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
 from ..providers.gateway import ProviderGateway
 
@@ -43,7 +43,11 @@ class StepExecutor:
         scheduler can apply the retry/backoff policy (the step is left `running` and the
         scheduler decides when it is finally `failed`).
         """
-        workspace = step['workspace_id']
+        # Tenancy: verify the caller is a member of the step's workspace before
+        # touching credentials or decrypting keys (Finding 1 / Finding 4).
+        workspace = step.get('workspace_id') or workflow.get('workspace_id')
+        if workspace is not None and principal.workspace_id != workspace:
+            raise KeyError('Step not found')
         role_id = step['role_id']
         role = self.registry.get_agent(role_id)
 

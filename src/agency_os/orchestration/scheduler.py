@@ -8,7 +8,7 @@ from collections import deque
 from datetime import datetime, timezone
 
 from ..models import new_id
-from ..security import SecretVault
+from ..security import Principal, SecretVault
 from ..config import DEFAULT_PROVIDER, DEFAULT_MODEL
 from ..providers.gateway import ProviderGateway
 from .executor import StepExecutor, STEP_TIMEOUT_SECONDS
@@ -34,7 +34,7 @@ class DAGScheduler:
     ``awaiting_client_approval``.
     """
 
-    def __init__(self, mesh, store, registry, gateway=None):
+    def __init__(self, mesh, store, registry, gateway=None, principal: Principal | None = None):
         self.mesh = mesh
         self.store = store
         self.registry = registry
@@ -42,6 +42,8 @@ class DAGScheduler:
         self.executor = StepExecutor(registry, store, gateway)
         self._semaphores: dict[str, asyncio.Semaphore] = {}
         self._max_parallel_values: dict[str, int] = {}
+        self.principal = principal
+        self.workspace_id: str | None = principal.workspace_id if principal else None
 
     # ------------------------------------------------------------------ setup
     def _max_parallel(self, workspace_id: str) -> int:
@@ -109,7 +111,7 @@ class DAGScheduler:
 
     # ----------------------------------------------------------- status helpers
     async def _workflow(self, workflow_id: str) -> dict | None:
-        return await self.store.get_workflow(workflow_id)
+        return await self.store.get_workflow(workflow_id, self.workspace_id)
 
     async def _cancelled(self, workflow_id: str) -> bool:
         wf = await self._workflow(workflow_id)
@@ -158,7 +160,9 @@ class DAGScheduler:
         last_exc = None
         for attempt in range(max_retries):
             try:
-                return await self.executor.execute_step(step, workflow, provider_id, model)
+                return await self.executor.execute_step(
+                    step, workflow, self.principal, provider_id, model
+                )
             except Exception as exc:
                 last_exc = exc
                 retry_count = attempt + 1
@@ -178,7 +182,12 @@ class DAGScheduler:
         if not wf:
             raise KeyError('Workflow not found')
 
+        # Tenancy: verify the caller is a member of the workflow's workspace
+        # before touching credentials, messages, or events (Finding 4).
         workspace = wf['workspace_id']
+        if self.workspace_id is not None and workspace != self.workspace_id:
+            raise KeyError('Workflow not found')
+
         provider_id = provider_id or DEFAULT_PROVIDER
 
         # Re-load fresh steps so revision nodes added out-of-band are visible.

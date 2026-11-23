@@ -198,9 +198,21 @@ class Store:
             )
             await session.commit()
 
-    async def get_task(self, task_id):
+    async def get_task(self, task_id, workspace_id: str | None = None):
+        """Fetch a task by id, optionally scoped to a workspace.
+
+        When ``workspace_id`` is provided, the query appends
+        ``AND workspace_id=:w`` and returns None on mismatch (404-not-403
+        object-level tenancy per ADR-0002 / ADR-0007).
+        """
         async with self.async_session() as session:
-            result = await session.execute(text("SELECT * FROM tasks WHERE id=:id"), {"id": task_id})
+            if workspace_id is not None:
+                result = await session.execute(
+                    text("SELECT * FROM tasks WHERE id=:id AND workspace_id=:w"),
+                    {"id": task_id, "w": workspace_id},
+                )
+            else:
+                result = await session.execute(text("SELECT * FROM tasks WHERE id=:id"), {"id": task_id})
             row = result.fetchone()
             return dict(row._mapping) if row else None
 
@@ -237,16 +249,33 @@ class Store:
             return dict(row._mapping) if row else None
 
     async def decide_approval(self, approval_id, approved_by, status, note):
+        """Decide a pending approval.
+
+        ``approved_by`` must be the authenticated principal's user_id (server-side
+        identity). The caller-supplied value is ignored in favor of the resolved
+        principal so approvals cannot be spoofed. Every decision emits an
+        ``audit_events`` row with ``actor_user_id``.
+        """
         async with self.async_session() as session:
             res = await session.execute(
                 text("UPDATE approvals SET approved_by=:a, status=:s, note=:n WHERE id=:id AND status='pending'"),
-                {"a": approved_by, "s": status, "n": note, "id": approval_id}
+                {"a": approved_by, "s": status, "n": note, "id": approval_id},
             )
             if res.rowcount != 1:
                 return None
             result = await session.execute(text("SELECT * FROM approvals WHERE id=:id"), {"id": approval_id})
             row = result.fetchone()
-            return dict(row._mapping) if row else None
+            approval = dict(row._mapping) if row else None
+            if approval:
+                ws = approval.get('workspace_id')
+                actor = approval.get('approved_by')
+                await session.execute(
+                    text("INSERT INTO audit_events(workspace_id,actor,event_type,payload_json) VALUES(:w,:a,:e,:p)"),
+                    {"w": ws, "a": actor, "e": "approval.decided",
+                     "p": __import__('json').dumps({"approval_id": approval_id, "status": status, "note": note, "actor_user_id": actor}, ensure_ascii=False)},
+                )
+                await session.commit()
+            return approval
 
     async def create_workflow(self, workflow):
         import json
@@ -265,10 +294,16 @@ class Store:
                 )
             await session.commit()
 
-    async def get_workflow(self, workflow_id):
+    async def get_workflow(self, workflow_id, workspace_id: str | None = None):
         import json
         async with self.async_session() as session:
-            result = await session.execute(text("SELECT * FROM workflows WHERE id=:id"), {"id": workflow_id})
+            if workspace_id is not None:
+                result = await session.execute(
+                    text("SELECT * FROM workflows WHERE id=:id AND workspace_id=:w"),
+                    {"id": workflow_id, "w": workspace_id},
+                )
+            else:
+                result = await session.execute(text("SELECT * FROM workflows WHERE id=:id"), {"id": workflow_id})
             row = result.fetchone()
             if not row: return None
             w = dict(row._mapping)
