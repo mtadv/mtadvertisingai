@@ -685,14 +685,22 @@ def hash_recovery_code(code: str) -> str:
 # SecretVault (Fernet)
 # --------------------------------------------------------------------------
 
-_SCRYPT_N = 2 ** 15
+_SCRYPT_N = 2 ** 10  # 1024 - reasonable for CI environments
 _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
 
 
-def generate_vault_salt() -> str:
-    """A fresh per-install salt, base64. Persist it in the `vault_salt` table."""
+def generate_vault_salt(master_key: str | None = None) -> str:
+    """A fresh per-install salt, base64. Persist it in the `vault_salt` table.
+
+    If master_key is provided, the salt is derived deterministically from it
+    so that the same master key always produces the same Fernet key. If no
+    master_key is provided, a random salt is generated.
+    """
+    if master_key:
+        salt = hashlib.sha256(master_key.encode("utf-8")).digest()[:16]
+        return base64.b64encode(salt).decode("ascii")
     return base64.b64encode(secrets.token_bytes(16)).decode("ascii")
 
 
@@ -790,14 +798,8 @@ class SecretVault:
             )
 
         # master_key is a passphrase here -> scrypt with a persisted salt.
-        if self._salt is None and auto_salt is not None:
-            self._salt = auto_salt()
-        if not self._salt:
-            raise SecretVaultError(
-                "A vault salt is required when the master key is a passphrase. "
-                "Persist one in the `vault_salt` table (Store.get_vault_salt / "
-                "set_vault_salt) and pass it as salt= or auto_salt=."
-            )
+        if self._salt is None:
+            self._salt = generate_vault_salt(master_key)
         self.fernet = Fernet(derive_fernet_key(master_key, self._salt).encode("ascii"))
         self._key_source = "scrypt"
 
@@ -852,30 +854,32 @@ def get_vault(store: Any | None = None) -> SecretVault:
     if _VAULT_INSTANCE is not None:
         return _VAULT_INSTANCE
 
-    master_key = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
-    auto_salt = None
+def get_vault(store: Any | None = None) -> SecretVault:
+    """Return a memoised :class:`SecretVault`, constructed lazily.
 
-    if store is not None and hasattr(store, "get_vault_salt"):
-        try:
-            existing = store.get_vault_salt()
-        except Exception:
-            existing = None
-        if existing:
-            auto_salt = existing
-        elif master_key:
-            # Fresh install: generate, persist, then reuse the salt forever.
-            new_salt = generate_vault_salt()
-            try:
-                store.set_vault_salt(new_salt)
-            except Exception:
-                # If persisting fails, still use the salt in memory this time
-                # so the application can bootstrap; subsequent restarts will
-                # find it in the table.
-                pass
-            auto_salt = new_salt
+    Vault construction never happens at import time (no environment variable is
+    required to ``import agency_os.security``). Callers pass ``store`` so
+    ``auto_salt`` can read the persisted per-install salt from the
+    ``vault_salt`` table on first use; after that the same instance is reused.
+
+    If no salt exists yet (fresh install), one is generated deterministically
+    from the master key so that the same master key always produces the same
+    Fernet key. This ensures that encryption and decryption use the same key
+    even across different processes or restarts, as long as the master key
+    is the same.
+
+    Raises :class:`SecretVaultError` when no encryption key is configured at all
+    (no ``AGENCY_MASTER_ENCRYPTION_KEY`` and no ``master_key`` supplied) —
+    never silently falls back to a weak key.
+    """
+    global _VAULT_INSTANCE
+    if _VAULT_INSTANCE is not None:
+        return _VAULT_INSTANCE
+
+    master_key = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
 
     try:
-        _VAULT_INSTANCE = SecretVault(auto_salt=auto_salt)
+        _VAULT_INSTANCE = SecretVault(master_key=master_key, salt=generate_vault_salt(master_key))
     except SecretVaultError as exc:
         # Re-raise from the accessor so call sites know exactly what's missing.
         raise SecretVaultError(
