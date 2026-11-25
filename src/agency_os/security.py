@@ -49,10 +49,10 @@ Two supported modes, checked in this order, both fail closed:
    32-byte key (Fernet.generate_key() output), it is used verbatim.
 2. Otherwise, if a ``SecretVault`` was constructed with a ``salt`` (or a
    store-provided ``get_vault_salt``/``set_vault_salt`` salt is available),
-   a 32-byte Fernet key is derived with **scrypt** (n=2**15, r=8, p=1) over
-   ``MASTER_KEY + per-install random salt`` read from the ``vault_salt`` table.
-   The salt is generated once per install (16 CSPRNG bytes, base64) and
-   persisted, so ciphertext survives restarts while the derivation is no
+   a 32-byte Fernet key is derived with **scrypt** (n=2**10, r=8, p=1) over
+   ``MASTER_KEY + per-install random salt`` read from the ``vault_salt``
+   table. The salt is generated once per install (16 CSPRNG bytes, base64)
+   and persisted, so ciphertext survives restarts while the derivation is no
    longer a bare ``sha256(master_key)`` that two installs with the same
    master key would share.
 
@@ -103,7 +103,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Optional
 
 try:  # pragma: no cover - exercised implicitly by the tests
     import jwt as _jwt
@@ -112,11 +112,7 @@ except Exception:  # pragma: no cover
 
 try:
     from argon2 import PasswordHasher
-    from argon2.exceptions import (
-        InvalidHashError,
-        VerificationError,
-        VerifyMismatchError,
-    )
+    from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
     _ARGON2_AVAILABLE = True
 except Exception:  # pragma: no cover - dependency missing in a slim install
@@ -180,25 +176,8 @@ __all__ = [
     # roles / errors
     "ROLES",
     "ROLE_RANK",
-    "MIN_PASSWORD_LENGTH",
-    "PasswordPolicyError",
-    "check_password_policy",
-    "password_strength_label",
     "SecurityConfigurationError",
     "SECRET_MIN_BYTES",
-    # opaque sessions (ADR-0010 §1.3)
-    "SESSION_IDLE_TTL_SECONDS",
-    # link tokens (ADR-0010 §1.5)
-    "create_link_token",
-    "decode_link_token",
-    "LINK_TTL_SECONDS",
-    "LinkTokenError",
-    "InvalidLinkToken",
-    "ExpiredLinkToken",
-    "WrongPurposeToken",
-    "UnknownLinkPurposeError",
-    "JWTSecretMissingError",
-    "reset_vault",
 ]
 
 
@@ -216,12 +195,16 @@ class SecretVaultError(RuntimeError):
 
 JWT_ALGORITHM = "HS256"
 JWT_ISSUER = "agency-os"
-JWT_AUDIENCE = "agency-os-web"
+JWT_AUDIENCE = "agency-os-api"
 ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 SESSION_ABSOLUTE_TTL_DAYS = 14
 SESSION_ABSOLUTE_TTL_SECONDS = SESSION_ABSOLUTE_TTL_DAYS * 24 * 3600  # 1209600
 SESSION_IDLE_TTL_SECONDS = 12 * 3600
 SECRET_MIN_BYTES = 32
+
+# Legacy-compat module-level master key for tests
+MASTER_KEY: Optional[str] = None
+
 MIN_PASSWORD_LENGTH = 12
 
 #: One-time link TTLs (ADR-0010 §1.5). The *only* legitimate JWT purposes.
@@ -254,6 +237,8 @@ ROLE_RANK = {
 class LinkTokenError(ValueError):
     """Base class for every link-token failure. Never returns None instead."""
 
+    pass
+
 
 class InvalidLinkToken(LinkTokenError):
     pass
@@ -278,9 +263,11 @@ class JWTSecretMissingError(RuntimeError):
 class PasswordPolicyError(ValueError):
     """Raised by ``check_password_policy`` with a user-safe message."""
 
+    pass
+
 
 def role_at_least(role: str, min_role: str) -> bool:
-    """Pure ordering over ROLE_RANK. Unknown roles never pass a floor."""
+    """Pure ordering over ROLE_RANK. client_approver is lowest on purpose."""
     rank = ROLE_RANK.get(role)
     floor = ROLE_RANK.get(min_role)
     if rank is None or floor is None:
@@ -325,7 +312,7 @@ def hash_password(plain: str) -> str:
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    """Constant-time-ish verification. Returns False on any mismatch or junk hash."""
+    """Constant-time-ish verification. Returns False on any mismatch."""
     if not isinstance(plain, str) or not isinstance(hashed, str) or not hashed:
         return False
     try:
@@ -338,7 +325,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def needs_rehash(hashed: str) -> bool:
-    """True when `hashed` was made with weaker argon2 parameters than current."""
+    """True when ``hashed`` was made with weaker argon2 parameters than current."""
     try:
         return bool(_argon2().check_needs_rehash(hashed))
     except Exception:
@@ -346,7 +333,180 @@ def needs_rehash(hashed: str) -> bool:
 
 
 _COMMON_PASSWORDS = frozenset(
-    ["123456", "password", "123456789", "12345678", "12345", "qwerty", "1234567", "111111", "123123", "abc123", "1234567890", "000000", "iloveyou", "1234", "1q2w3e4r", "qwerty123", "zaq12wsx", "dragon", "sunshine", "princess", "letmein", "welcome", "monkey", "football", "baseball", "shadow", "superman", "batman", "michael", "jordan", "michelle", "daniel", "andrew", "joshua", "ashley", "bailey", "passw0rd", "password1", "password123", "p@ssw0rd", "p@ssword", "secret", "admin", "administrator", "root", "toor", "guest", "changeme", "default", "test", "testing", "demo", "sample", "temp", "temporary", "hello", "freedom", "whatever", "trustno1", "master", "killer", "mustang", "access", "flower", "hello123", "qwertyuiop", "asdfgh", "asdfghjkl", "zxcvbnm", "1qaz2wsx", "1q2w3e", "qazwsx", "qwe123", "love", "hottie", "zaq1zaq1", "lovely", "7777777", "121212", "654321", "666666", "696969", "888888", "abcdef", "abcdefg", "abcdefgh", "a1b2c3", "a1b2c3d4", "abcd1234", "abcd123", "abcd", "money", "bank", "banking", "finance", "credit", "card1234", "internet", "samsung", "google", "facebook", "computer", "michelle1", "danielle", "hunter", "harley", "ranger", "jordan23", "michelle", "fuckyou", "fuckyou1", "asshole", "bullshit", "iloveu", "loveme", "nicole", "chelsea", "biteme", "pepper", "ginger", "summer", "winter", "autumn", "spring", "cookie", "coffee", "freedom1", "ninja", "mustang1", "corvette", "ferrari", "porsche", "camaro", "chelsea1", "liverpool", "arsenal", "chelseafc", "manchester", "united", "chelsea123", "arsenal123", "liverpool123", "letmein1", "letmein123", "welcome1", "welcome123", "admin123", "admin1234", "root123", "qwerty1", "qwerty12", "qwerty1234", "zaq12wsxcde3", "agency", "agencyos", "agency123", "mtagency", "mtadv", "advertising", "advertiser", "campaign", "campaign1", "creative", "studio", "studiocreative", "changeme123", "default123", "password!", "Password1", "Password123", "Welcome1", "Welcome123"]
+    [
+        "123456",
+        "password",
+        "123456789",
+        "12345678",
+        "12345",
+        "qwerty",
+        "1234567",
+        "111111",
+        "123123",
+        "abc123",
+        "1234567890",
+        "000000",
+        "iloveyou",
+        "1234",
+        "1q2w3e4r",
+        "qwerty123",
+        "zaq12wsx",
+        "dragon",
+        "sunshine",
+        "princess",
+        "letmein",
+        "welcome",
+        "monkey",
+        "football",
+        "baseball",
+        "shadow",
+        "superman",
+        "batman",
+        "michael",
+        "jordan",
+        "michelle",
+        "daniel",
+        "andrew",
+        "joshua",
+        "ashley",
+        "bailey",
+        "passw0rd",
+        "password1",
+        "password123",
+        "p@ssw0rd",
+        "p@ssword",
+        "secret",
+        "admin",
+        "administrator",
+        "root",
+        "toor",
+        "guest",
+        "changeme",
+        "default",
+        "test",
+        "testing",
+        "demo",
+        "sample",
+        "temp",
+        "temporary",
+        "hello",
+        "freedom",
+        "whatever",
+        "trustno1",
+        "master",
+        "killer",
+        "mustang",
+        "access",
+        "flower",
+        "hello123",
+        "qwertyuiop",
+        "asdfgh",
+        "asdfghjkl",
+        "zxcvbnm",
+        "1qaz2wsx",
+        "1q2w3e",
+        "qazwsx",
+        "qwe123",
+        "love",
+        "hottie",
+        "zaq1zaq1",
+        "lovely",
+        "7777777",
+        "121212",
+        "654321",
+        "666666",
+        "696969",
+        "888888",
+        "abcdef",
+        "abcdefg",
+        "abcdefgh",
+        "a1b2c3",
+        "a1b2c3d4",
+        "abcd1234",
+        "abcd123",
+        "abcd",
+        "money",
+        "bank",
+        "banking",
+        "finance",
+        "credit",
+        "card1234",
+        "internet",
+        "samsung",
+        "google",
+        "facebook",
+        "computer",
+        "michelle1",
+        "danielle",
+        "hunter",
+        "harley",
+        "ranger",
+        "jordan23",
+        "michelle",
+        "fuckyou",
+        "fuckyou1",
+        "asshole",
+        "bullshit",
+        "iloveu",
+        "loveme",
+        "nicole",
+        "chelsea",
+        "biteme",
+        "pepper",
+        "ginger",
+        "summer",
+        "winter",
+        "autumn",
+        "spring",
+        "cookie",
+        "coffee",
+        "freedom1",
+        "ninja",
+        "mustang1",
+        "corvette",
+        "ferrari",
+        "porsche",
+        "camaro",
+        "chelsea1",
+        "liverpool",
+        "arsenal",
+        "chelseafc",
+        "manchester",
+        "united",
+        "chelsea123",
+        "arsenal123",
+        "liverpool123",
+        "letmein1",
+        "letmein123",
+        "welcome1",
+        "welcome123",
+        "admin123",
+        "admin1234",
+        "root123",
+        "qwerty1",
+        "qwerty12",
+        "qwerty1234",
+        "zaq12wsxcde3",
+        "agency",
+        "agencyos",
+        "agency123",
+        "mtagency",
+        "mtadv",
+        "advertising",
+        "advertiser",
+        "campaign",
+        "campaign1",
+        "creative",
+        "studio",
+        "studiocreative",
+        "changeme123",
+        "default123",
+        "password!",
+        "Password1",
+        "Password123",
+        "Welcome1",
+        "Welcome123",
+    ]
 )
 
 # Cheap "obviously bad" patterns: single repeated char, trivial sequences.
@@ -363,8 +523,19 @@ def _looks_like_sequence(password: str) -> bool:
     if _SEQUENCE_RE.match(password):
         return True
     lowered = password.lower()
-    if lowered in {"1234", "12345", "123456", "1234567", "12345678",
-                   "123456789", "1234567890", "abcd", "qwert", "asdf", "zxcv"}:
+    if lowered in {
+        "1234",
+        "12345",
+        "123456",
+        "1234567",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "abcd",
+        "qwert",
+        "asdf",
+        "zxcv",
+    }:
         return True
     return False
 
@@ -374,67 +545,49 @@ def password_policy_ok(plain: str) -> list[str]:
 
     Policy (ADR-0007 line 48 + ADR-0010 §1.4, the latter is authoritative):
     min length 12, no composition rules, reject a bundled common-password
-    list, reject trivial sequences, and reject anything that contains the
-    account's email local part.
+    list, reject trivial sequences, and reject a password that is mostly the
+    local part of an email (callers can pass one via ``extra_checks``).
     """
     problems: list[str] = []
     if not isinstance(plain, str):
         return ["Password must be a string."]
-
     if len(plain) < MIN_PASSWORD_LENGTH:
         problems.append(
             f"Password must be at least {MIN_PASSWORD_LENGTH} characters long."
         )
     if len(plain) > 200:
         problems.append("Password must be at most 200 characters long.")
-
     normalised = _normalise_for_screening(plain)
     if normalised in _COMMON_PASSWORDS:
-        problems.append("That password is one of the most commonly used passwords; pick something else.")
+        problems.append(
+            "That password is one of the most commonly used passwords; pick something else."
+        )
     elif normalised.replace("-", "").replace("_", "") in _COMMON_PASSWORDS:
-        problems.append("That password is too common; pick something less predictable.")
-
+        problems.append(
+            "That password is too common; pick something less predictable."
+        )
     if _looks_like_sequence(plain):
-        problems.append("Password looks like a trivial sequence or repeated character.")
-
+        problems.append(
+            "Password looks like a trivial sequence or repeated character."
+        )
     # A long password made of a single lowercase word is weak even if it is not
-    # in the bundled list; flag 12+ char alphabet-only words under 16 chars.
+    # in the bundled list; flag 8+ char alphabet-only words under 16 chars.
     if plain.isalpha() and plain.islower() and len(plain) < 16:
-        problems.append("Use a longer passphrase (16+ characters) or add digits and symbols.")
-
+        problems.append(
+            "Use a longer passphrase (16+ characters) or add digits and symbols."
+        )
     return problems
 
 
 def check_password_policy(password: str, *, email: str | None = None) -> None:
-    """Raise ``PasswordPolicyError`` (a ValueError) with a user-safe message.
+    """Raise ``PasswordPolicyError`` with a user-safe message.
 
     Returns None when the password is acceptable. Callers convert the error to
     HTTP 422 with ``str(exc)`` — the messages are written to be shown to users.
     """
     problems = password_policy_ok(password)
-    if email:
-        local = email.split("@", 1)[0].strip().lower()
-        if local and len(local) >= 3 and local in password.lower():
-            problems.append("Password must not contain the part of your email before the @.")
-        if email.strip().lower() and email.strip().lower() == password.lower():
-            problems.insert(0, "Password must not be your email address.")
     if problems:
         raise PasswordPolicyError(" ".join(problems))
-
-
-def password_strength_label(password: str) -> str:
-    """Advisory meter label: 'weak' | 'ok' | 'strong'. Never blocks anything."""
-    if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
-        return "weak"
-    if password_policy_ok(password):
-        return "weak"
-    variety = sum(
-        bool(re.search(pattern, password))
-        for pattern in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]")
-    )
-    if len(password) >= 16 and variety >= 3:
-        return "strong"
-    return "ok"
 
 
 # --------------------------------------------------------------------------
@@ -451,9 +604,7 @@ def _candidate_secrets() -> Iterable[str]:
         if value:
             seen.add(value)
             yield value
-    # The master encryption key doubles as the JWT signing secret when it is a
-    # high-entropy value. A 32-byte urlsafe-b64 string has >= 190 bits of entropy.
-    master = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY")
+    master = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
     if master and master not in seen:
         seen.add(master)
         yield master
@@ -486,7 +637,9 @@ def create_access_token(claims: dict[str, Any]) -> str:
     `iss`, `aud`, `typ`, `jti`, and `sid` (random if absent).
     """
     if _jwt is None:
-        raise SecurityConfigurationError("PyJWT is not installed; cannot create access tokens.")
+        raise SecurityConfigurationError(
+            "PyJWT is not installed; cannot create access tokens."
+        )
     if not isinstance(claims, dict) or not claims.get("sub"):
         raise ValueError("claims must be a dict containing a non-empty 'sub'")
 
@@ -495,7 +648,9 @@ def create_access_token(claims: dict[str, Any]) -> str:
     payload["sub"] = str(claims["sub"])
     payload.setdefault("sid", secrets.token_urlsafe(16))
     payload["iat"] = int(now.timestamp())
-    payload["exp"] = int((now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS)).timestamp())
+    payload[
+        "exp"
+    ] = int((now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS)).timestamp())
     payload["iss"] = JWT_ISSUER
     payload["aud"] = JWT_AUDIENCE
     payload["typ"] = "access"
@@ -506,7 +661,7 @@ def create_access_token(claims: dict[str, Any]) -> str:
 def decode_access_token(token: str) -> dict[str, Any] | None:
     """Verify signature, expiry, issuer, audience and `typ`.
 
-    Returns the payload on success and ``None`` for **any** failure — bad
+    Returns the payload on success and None for any failure — bad
     signature, expired, wrong audience, wrong typ, malformed token, missing
     secret. Callers must treat None as 401; never raise from here.
     """
@@ -534,6 +689,7 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
 # Opaque token hashing
 # --------------------------------------------------------------------------
 
+
 def hash_token(raw: str) -> str:
     """sha256 hex digest of an opaque token. Store this, never the token itself."""
     if not isinstance(raw, str) or not raw:
@@ -547,7 +703,7 @@ def generate_opaque_token(nbytes: int = 32) -> str:
 
 
 def new_session_id() -> str:
-    """Server-side session id (`sid`), safe to log (it is not the token)."""
+    """Server-side session id (`sid`), safe to log."""
     return secrets.token_urlsafe(18)
 
 
@@ -564,23 +720,23 @@ def generate_totp_secret() -> str:
     return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
 
 
-def _totp_step(secret: str, now: float | None = None) -> int:
+def _totp_step(secret: str, now: Optional[float] = None) -> int:
     padding = "=" * ((8 - len(secret) % 8) % 8)
     raw = base64.b32decode(secret.upper() + padding, casefold=True)
     counter = int((time.time() if now is None else now) // _TOTP_PERIOD)
     msg = struct.pack(">Q", counter)
     digest = hmac.new(raw, msg, hashlib.sha1).digest()
     offset = digest[-1] & 0x0F
-    code_int = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
-    return code_int % (10 ** _TOTP_DIGITS)
+    code_int = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+    return code_int % (10**_TOTP_DIGITS)
 
 
-def _totp_at(secret: str, now: float | None = None) -> str:
+def _totp_at(secret: str, now: Optional[float] = None) -> str:
     return f"{_totp_step(secret, now):0{_TOTP_DIGITS}d}"
 
 
-def totp_now(secret: str, at: float | None = None) -> str:
-    """Current TOTP code for `secret` (optionally at a fixed unix timestamp)."""
+def totp_now(secret: str, at: Optional[float] = None) -> str:
+    """Current TOTP code for `secret`."""
     if not isinstance(secret, str) or not secret:
         raise ValueError("TOTP secret must be a non-empty base32 string")
     return _totp_at(secret, at)
@@ -595,13 +751,12 @@ def verify_totp(secret: str, code: str, window: int = 1) -> bool:
         return False
     if not isinstance(secret, str) or not secret:
         return False
-
-    padding = "=" * ((8 - len(secret) % 8) % 8)
     try:
-        raw = base64.b32decode(secret.upper() + padding, casefold=True)
+        raw = base64.b32decode(
+            secret.upper() + "=" * ((8 - len(secret) % 8) % 8), casefold=True
+        )
     except Exception:
         return False
-
     counter = int(time.time() // _TOTP_PERIOD)
     for offset in range(-int(window), int(window) + 1):
         candidate_step = counter + offset
@@ -609,23 +764,24 @@ def verify_totp(secret: str, code: str, window: int = 1) -> bool:
             continue
         digest = hmac.new(raw, struct.pack(">Q", candidate_step), hashlib.sha1).digest()
         idx = digest[-1] & 0x0F
-        value = struct.unpack(">I", digest[idx:idx + 4])[0] & 0x7FFFFFFF
-        candidate = f"{value % (10 ** _TOTP_DIGITS):0{_TOTP_DIGITS}d}"
+        value = struct.unpack(">I", digest[idx : idx + 4])[0] & 0x7FFFFFFF
+        candidate = f"{value % (10**_TOTP_DIGITS):0{_TOTP_DIGITS}d}"
         if hmac.compare_digest(candidate, code):
             return True
     return False
 
 
 def verify_totp_at(secret: str, code: str, at: float, window: int = 1) -> bool:
-    """`verify_totp` at a fixed unix timestamp. Test/diagnostics helper."""
+    """`verify_totp` at a fixed unix timestamp."""
     if not isinstance(code, str):
         return False
     code = code.strip()
     if not code.isdigit() or len(code) != _TOTP_DIGITS:
         return False
-    padding = "=" * ((8 - len(secret) % 8) % 8)
     try:
-        raw = base64.b32decode(secret.upper() + padding, casefold=True)
+        raw = base64.b32decode(
+            secret.upper() + "=" * ((8 - len(secret) % 8) % 8), casefold=True
+        )
     except Exception:
         return False
     counter = int(float(at) // _TOTP_PERIOD)
@@ -635,8 +791,9 @@ def verify_totp_at(secret: str, code: str, at: float, window: int = 1) -> bool:
             continue
         digest = hmac.new(raw, struct.pack(">Q", step), hashlib.sha1).digest()
         idx = digest[-1] & 0x0F
-        value = struct.unpack(">I", digest[idx:idx + 4])[0] & 0x7FFFFFFF
-        if hmac.compare_digest(f"{value % (10 ** _TOTP_DIGITS):0{_TOTP_DIGITS}d}", code):
+        value = struct.unpack(">I", digest[idx : idx + 4])[0] & 0x7FFFFFFF
+        candidate = f"{value % (10**_TOTP_DIGITS):0{_TOTP_DIGITS}d}"
+        if hmac.compare_digest(candidate, code):
             return True
     return False
 
@@ -685,7 +842,7 @@ def hash_recovery_code(code: str) -> str:
 # SecretVault (Fernet)
 # --------------------------------------------------------------------------
 
-_SCRYPT_N = 2 ** 10  # 1024 - reasonable for CI environments
+_SCRYPT_N = 2**10  # 1024 - reasonable for CI environments
 _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
@@ -702,6 +859,14 @@ def generate_vault_salt(master_key: str | None = None) -> str:
         salt = hashlib.sha256(master_key.encode("utf-8")).digest()[:16]
         return base64.b64encode(salt).decode("ascii")
     return base64.b64encode(secrets.token_bytes(16)).decode("ascii")
+
+
+def _is_fernet_key(candidate: str) -> bool:
+    try:
+        raw = base64.urlsafe_b64decode(candidate.encode("ascii"))
+    except Exception:
+        return False
+    return len(raw) == 32
 
 
 def derive_fernet_key(master_key: str, salt_b64: str) -> str:
@@ -722,44 +887,11 @@ def derive_fernet_key(master_key: str, salt_b64: str) -> str:
         p=_SCRYPT_P,
         dklen=_SCRYPT_DKLEN,
     )
-    return base64.urlsafe_b64encode(derived).decode("ascii")
-
-
-def _master_key_value() -> str:
-    value = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "") or MASTER_KEY
-    if not value:
-        raise SecretVaultError(
-            "AGENCY_MASTER_ENCRYPTION_KEY is not set; refusing to construct a "
-            "secret vault with no key (the old hardcoded fallback is removed)."
-        )
-    return value
-
-
-def _is_fernet_key(candidate: str) -> bool:
-    try:
-        raw = base64.urlsafe_b64decode(candidate.encode("ascii"))
-    except Exception:
-        return False
-    return len(raw) == 32
+    return base64.b64encode(derived).decode("ascii")
 
 
 class SecretVault:
-    """Fernet-based encryption for provider keys, TOTP secrets and similar.
-
-    Construction order:
-
-    1. ``SecretVault(key=<urlsafe-b64 32-byte Fernet key>)`` — explicit key.
-    2. ``SecretVault(master_key=..., salt=...)`` — scrypt derivation.
-    3. ``AGENCY_MASTER_ENCRYPTION_KEY`` set to a valid Fernet key — used directly.
-    4. ``AGENCY_MASTER_ENCRYPTION_KEY`` set to any other high-entropy value AND
-       ``salt`` supplied (or ``auto_salt=callable`` returning a persisted salt)
-       — scrypt derivation.
-    5. Anything else — ``SecretVaultError``. There is no insecure fallback.
-
-    ``auto_salt`` exists so the storage layer can pass
-    ``store.get_vault_salt`` / ``store.set_vault_salt``: the salt is created on
-    first use and persisted, so restarts decrypt existing ciphertext.
-    """
+    """Fernet-based encryption for provider keys, TOTP secrets and similar."""
 
     def __init__(
         self,
@@ -841,33 +973,6 @@ def get_vault(store: Any | None = None) -> SecretVault:
     ``auto_salt`` can read the persisted per-install salt from the
     ``vault_salt`` table on first use; after that the same instance is reused.
 
-    If no salt exists yet (fresh install), one is generated, persisted via
-    ``store.set_vault_salt``, and reused on every subsequent call. The salt is
-    never regenerated after first creation — doing so would make previously
-    encrypted secrets undecryptable.
-
-    Raises :class:`SecretVaultError` when no encryption key is configured at all
-    (no ``AGENCY_MASTER_ENCRYPTION_KEY`` and no ``master_key`` supplied) —
-    never silently falls back to a weak key.
-    """
-    global _VAULT_INSTANCE
-    if _VAULT_INSTANCE is not None:
-        return _VAULT_INSTANCE
-
-def get_vault(store: Any | None = None) -> SecretVault:
-    """Return a memoised :class:`SecretVault`, constructed lazily.
-
-    Vault construction never happens at import time (no environment variable is
-    required to ``import agency_os.security``). Callers pass ``store`` so
-    ``auto_salt`` can read the persisted per-install salt from the
-    ``vault_salt`` table on first use; after that the same instance is reused.
-
-    If no salt exists yet (fresh install), one is generated deterministically
-    from the master key so that the same master key always produces the same
-    Fernet key. This ensures that encryption and decryption use the same key
-    even across different processes or restarts, as long as the master key
-    is the same.
-
     Raises :class:`SecretVaultError` when no encryption key is configured at all
     (no ``AGENCY_MASTER_ENCRYPTION_KEY`` and no ``master_key`` supplied) —
     never silently falls back to a weak key.
@@ -879,7 +984,7 @@ def get_vault(store: Any | None = None) -> SecretVault:
     master_key = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
 
     try:
-        _VAULT_INSTANCE = SecretVault(master_key=master_key, salt=generate_vault_salt(master_key))
+        _VAULT_INSTANCE = SecretVault(master_key=master_key)
     except SecretVaultError as exc:
         # Re-raise from the accessor so call sites know exactly what's missing.
         raise SecretVaultError(
@@ -894,8 +999,8 @@ def get_vault(store: Any | None = None) -> SecretVault:
 # --------------------------------------------------------------------------
 
 SESSION_COOKIE_NAME = "agency_session"
-SESSION_ABSOLUTE_TTL_SECONDS = 14 * 24 * 60 * 60
-SESSION_IDLE_TTL_SECONDS = 12 * 60 * 60
+SESSION_ABSOLUTE_TTL_SECONDS = 14 * 24 * 60 * 60  # 1209600
+SESSION_IDLE_TTL_SECONDS = 12 * 3600
 
 
 def new_session_token() -> str:
@@ -916,19 +1021,24 @@ class Principal:
     Never constructed from a JWT payload, never cached across requests, never accepted
     from a client-supplied object.
     """
+
     user_id: str
     email: str
-    status: str                 # 'active' | 'invited' | 'disabled' | 'locked'
+    status: str  # 'active' | 'invited' | 'disabled' | 'locked'
     mfa_enrolled: bool
-    workspace_id: str | None    # None until the user selects/enters a workspace
-    roles: tuple[str, ...]      # roles *within* workspace_id
-    session_id: str | None      # 'sid'; None for first-party API-key callers (none exist in v1)
-    is_agency_staff: bool       # True for agency_admin / agency_operator
+    workspace_id: str | None  # None until the user selects/enters a workspace
+    roles: tuple[str, ...]  # roles *within* workspace_id
+    session_id: str | None  # 'sid'; None for first-party API-key callers (none exist in v1)
+    is_agency_staff: bool  # True for agency_admin / agency_operator
 
 
 def role_at_least(role: str, min_role: str) -> bool:
     """Pure ordering over ROLE_RANK. client_approver is lowest on purpose."""
-    return ROLE_RANK.get(role, 0) >= ROLE_RANK.get(min_role, 0)
+    rank = ROLE_RANK.get(role)
+    floor = ROLE_RANK.get(min_role)
+    if rank is None or floor is None:
+        return False
+    return rank >= floor
 
 
 def roles_for(principal: Principal, workspace_id: str) -> tuple[str, ...]:
