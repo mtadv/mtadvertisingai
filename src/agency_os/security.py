@@ -67,7 +67,7 @@ Import safety (this matters — see ADR-0010 §1.9 vs. §1.12)
 ---------------------------------------------------------
 ``SecretVault.__init__`` fails closed, but **nothing constructs a vault at
 import time**: importing this module with no key configured succeeds. Use the
-memoised ``get_vault(store=None)`` accessor for request-time construction, or
+async ``get_vault(store=None)`` accessor for request-time construction, or
 construct ``SecretVault(key=...)`` yourself where you already hold the key.
 ADR-0010 §1.9 literally asks for a module-scope ``vault = SecretVault()``;
 that would make ``import agency_os.security`` raise and take down unrelated
@@ -92,6 +92,7 @@ Notes / limitations
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -103,11 +104,11 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Optional
+from typing import Any
 
 try:  # pragma: no cover - exercised implicitly by the tests
     import jwt as _jwt
-except Exception:  # pragma: no cover
+except ImportError:  # pragma: no cover
     _jwt = None  # type: ignore[assignment]
 
 try:
@@ -115,7 +116,7 @@ try:
     from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
 
     _ARGON2_AVAILABLE = True
-except Exception:  # pragma: no cover - dependency missing in a slim install
+except ImportError:  # pragma: no cover - dependency missing in a slim install
     PasswordHasher = None  # type: ignore[assignment]
 
     class InvalidHashError(Exception):  # type: ignore[no-redef]
@@ -195,7 +196,7 @@ class SecretVaultError(RuntimeError):
 
 JWT_ALGORITHM = "HS256"
 JWT_ISSUER = "agency-os"
-JWT_AUDIENCE = "agency-os-api"
+JWT_AUDIENCE = "agency-os-web"
 ACCESS_TOKEN_TTL_SECONDS = 15 * 60
 SESSION_ABSOLUTE_TTL_DAYS = 14
 SESSION_ABSOLUTE_TTL_SECONDS = SESSION_ABSOLUTE_TTL_DAYS * 24 * 3600  # 1209600
@@ -203,7 +204,7 @@ SESSION_IDLE_TTL_SECONDS = 12 * 3600
 SECRET_MIN_BYTES = 32
 
 # Legacy-compat module-level master key for tests
-MASTER_KEY: Optional[str] = None
+MASTER_KEY: str | None = None
 
 MIN_PASSWORD_LENGTH = 12
 
@@ -319,7 +320,7 @@ def verify_password(plain: str, hashed: str) -> bool:
         return bool(_argon2().verify(hashed, plain))
     except (VerifyMismatchError, VerificationError, InvalidHashError):
         return False
-    except Exception:
+    except (SecurityConfigurationError, TypeError, ValueError):
         # Never let a corrupt/legacy hash turn into a 500 at login.
         return False
 
@@ -328,7 +329,7 @@ def needs_rehash(hashed: str) -> bool:
     """True when ``hashed`` was made with weaker argon2 parameters than current."""
     try:
         return bool(_argon2().check_needs_rehash(hashed))
-    except Exception:
+    except (SecurityConfigurationError, TypeError, ValueError):
         return True
 
 
@@ -617,10 +618,7 @@ def jwt_secret() -> str:
     shipped in the repo and therefore public.
     """
     for candidate in _candidate_secrets():
-        try:
-            raw = candidate.encode("utf-8")
-        except Exception:
-            continue
+        raw = candidate.encode("utf-8")
         if len(raw) >= SECRET_MIN_BYTES and len(set(raw)) >= 8:
             return candidate
     raise SecurityConfigurationError(
@@ -676,7 +674,7 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
             audience=JWT_AUDIENCE,
             options={"require": ["exp", "iat", "sub", "typ"]},
         )
-    except Exception:
+    except (_jwt.PyJWTError, TypeError, ValueError, SecurityConfigurationError):
         return None
     if not isinstance(payload, dict):
         return None
@@ -720,7 +718,7 @@ def generate_totp_secret() -> str:
     return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
 
 
-def _totp_step(secret: str, now: Optional[float] = None) -> int:
+def _totp_step(secret: str, now: float | None = None) -> int:
     padding = "=" * ((8 - len(secret) % 8) % 8)
     raw = base64.b32decode(secret.upper() + padding, casefold=True)
     counter = int((time.time() if now is None else now) // _TOTP_PERIOD)
@@ -731,11 +729,11 @@ def _totp_step(secret: str, now: Optional[float] = None) -> int:
     return code_int % (10**_TOTP_DIGITS)
 
 
-def _totp_at(secret: str, now: Optional[float] = None) -> str:
+def _totp_at(secret: str, now: float | None = None) -> str:
     return f"{_totp_step(secret, now):0{_TOTP_DIGITS}d}"
 
 
-def totp_now(secret: str, at: Optional[float] = None) -> str:
+def totp_now(secret: str, at: float | None = None) -> str:
     """Current TOTP code for `secret`."""
     if not isinstance(secret, str) or not secret:
         raise ValueError("TOTP secret must be a non-empty base32 string")
@@ -755,7 +753,7 @@ def verify_totp(secret: str, code: str, window: int = 1) -> bool:
         raw = base64.b32decode(
             secret.upper() + "=" * ((8 - len(secret) % 8) % 8), casefold=True
         )
-    except Exception:
+    except (binascii.Error, ValueError):
         return False
     counter = int(time.time() // _TOTP_PERIOD)
     for offset in range(-int(window), int(window) + 1):
@@ -782,7 +780,7 @@ def verify_totp_at(secret: str, code: str, at: float, window: int = 1) -> bool:
         raw = base64.b32decode(
             secret.upper() + "=" * ((8 - len(secret) % 8) % 8), casefold=True
         )
-    except Exception:
+    except (binascii.Error, ValueError):
         return False
     counter = int(float(at) // _TOTP_PERIOD)
     for offset in range(-int(window), int(window) + 1):
@@ -848,23 +846,19 @@ _SCRYPT_P = 1
 _SCRYPT_DKLEN = 32
 
 
-def generate_vault_salt(master_key: str | None = None) -> str:
-    """A fresh per-install salt, base64. Persist it in the `vault_salt` table.
+def generate_vault_salt() -> str:
+    """Generate a random 128-bit per-install salt, base64 encoded.
 
-    If master_key is provided, the salt is derived deterministically from it
-    so that the same master key always produces the same Fernet key. If no
-    master_key is provided, a random salt is generated.
+    The caller must persist this value in the store's ``vault_salt`` table.
+    A salt is deliberately independent of the master key; it is not a secret.
     """
-    if master_key:
-        salt = hashlib.sha256(master_key.encode("utf-8")).digest()[:16]
-        return base64.b64encode(salt).decode("ascii")
     return base64.b64encode(secrets.token_bytes(16)).decode("ascii")
 
 
 def _is_fernet_key(candidate: str) -> bool:
     try:
-        raw = base64.urlsafe_b64decode(candidate.encode("ascii"))
-    except Exception:
+        raw = base64.b64decode(candidate.encode("ascii"), altchars=b"-_", validate=True)
+    except (UnicodeEncodeError, binascii.Error, ValueError):
         return False
     return len(raw) == 32
 
@@ -874,8 +868,8 @@ def derive_fernet_key(master_key: str, salt_b64: str) -> str:
     if not master_key or not isinstance(master_key, str):
         raise SecretVaultError("master key is required to derive a vault key")
     try:
-        salt = base64.b64decode(salt_b64.encode("ascii"))
-    except Exception as exc:
+        salt = base64.b64decode(salt_b64.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, binascii.Error, ValueError) as exc:
         raise SecretVaultError("vault salt is not valid base64") from exc
     if len(salt) < 16:
         raise SecretVaultError("vault salt must be at least 16 bytes")
@@ -887,7 +881,7 @@ def derive_fernet_key(master_key: str, salt_b64: str) -> str:
         p=_SCRYPT_P,
         dklen=_SCRYPT_DKLEN,
     )
-    return base64.b64encode(derived).decode("ascii")
+    return base64.urlsafe_b64encode(derived).decode("ascii")
 
 
 class SecretVault:
@@ -898,7 +892,6 @@ class SecretVault:
         key: str | None = None,
         master_key: str | None = None,
         salt: str | None = None,
-        auto_salt: Any | None = None,
     ) -> None:
         from cryptography.fernet import Fernet  # local import keeps module import cheap
 
@@ -909,14 +902,13 @@ class SecretVault:
             env_master = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
             if env_master and _is_fernet_key(env_master):
                 resolved_key = env_master
-                master_key = None
             else:
                 master_key = env_master or None
 
         if resolved_key is not None:
             if not _is_fernet_key(resolved_key):
                 raise SecretVaultError(
-                    "vault key must be a urlsafe-base64 encoded 32-byte key"
+                    "vault key must be a urlsafe-base64 encoded 32-byte Fernet key"
                 )
             self.fernet = Fernet(resolved_key.encode("ascii"))
             self._key_source = "explicit"
@@ -926,12 +918,13 @@ class SecretVault:
             raise SecretVaultError(
                 "No encryption key configured. Set AGENCY_MASTER_ENCRYPTION_KEY "
                 "to a urlsafe-base64 32-byte Fernet key (preferred) or pass "
-                "master_key= plus a salt= / auto_salt= for scrypt derivation."
+                "master_key= with a persisted salt."
+            )
+        if not self._salt:
+            raise SecretVaultError(
+                "A persisted vault salt is required when deriving a key from a master passphrase."
             )
 
-        # master_key is a passphrase here -> scrypt with a persisted salt.
-        if self._salt is None:
-            self._salt = generate_vault_salt(master_key)
         self.fernet = Fernet(derive_fernet_key(master_key, self._salt).encode("ascii"))
         self._key_source = "scrypt"
 
@@ -950,7 +943,6 @@ class SecretVault:
             raise TypeError("SecretVault.decrypt expects a str")
         return self.fernet.decrypt(token.encode("ascii")).decode("utf-8")
 
-    # Convenience for JSON payloads (e.g. recovery_codes_json, TOTP blobs).
     def encrypt_json(self, value: Any) -> str:
         return self.encrypt(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
@@ -958,40 +950,50 @@ class SecretVault:
         return json.loads(self.decrypt(token))
 
 
-# --------------------------------------------------------------------------
-# Lazy vault accessor (request-time construction, memoised)
-# --------------------------------------------------------------------------
+# Vaults are keyed by their actual cryptographic configuration. This prevents a
+# previous test/request/store from leaking a cached Fernet instance into another
+# configuration (for example, after key rotation or when two stores are used).
+_VAULT_CACHE: dict[tuple[Any, ...], SecretVault] = {}
 
-_VAULT_INSTANCE: SecretVault | None = None
 
+async def get_vault(store: Any | None = None) -> SecretVault:
+    """Return a vault bound to the configured key and, when needed, store salt.
 
-def get_vault(store: Any | None = None) -> SecretVault:
-    """Return a memoised :class:`SecretVault`, constructed lazily.
-
-    Vault construction never happens at import time (no environment variable is
-    required to ``import agency_os.security``). Callers pass ``store`` so
-    ``auto_salt`` can read the persisted per-install salt from the
-    ``vault_salt`` table on first use; after that the same instance is reused.
-
-    Raises :class:`SecretVaultError` when no encryption key is configured at all
-    (no ``AGENCY_MASTER_ENCRYPTION_KEY`` and no ``master_key`` supplied) —
-    never silently falls back to a weak key.
+    A direct Fernet key is self-contained and does not need a store. A master
+    passphrase must use a random, persistent per-install salt; in that mode a
+    store implementing ``get_or_create_vault_salt(candidate)`` is mandatory.
     """
-    global _VAULT_INSTANCE
-    if _VAULT_INSTANCE is not None:
-        return _VAULT_INSTANCE
-
     master_key = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
-
-    try:
-        _VAULT_INSTANCE = SecretVault(master_key=master_key)
-    except SecretVaultError as exc:
-        # Re-raise from the accessor so call sites know exactly what's missing.
+    if not master_key:
         raise SecretVaultError(
-            "No secret vault available: " + str(exc)
-        ) from exc
+            "No secret vault available: set AGENCY_MASTER_ENCRYPTION_KEY."
+        )
 
-    return _VAULT_INSTANCE
+    if _is_fernet_key(master_key):
+        cache_key = ("fernet", master_key)
+        vault = _VAULT_CACHE.get(cache_key)
+        if vault is None:
+            vault = SecretVault(key=master_key)
+            _VAULT_CACHE[cache_key] = vault
+        return vault
+
+    if store is None or not hasattr(store, "get_or_create_vault_salt"):
+        raise SecretVaultError(
+            "A store with persistent vault-salt support is required when "
+            "AGENCY_MASTER_ENCRYPTION_KEY is a passphrase rather than a Fernet key."
+        )
+
+    candidate_salt = generate_vault_salt()
+    try:
+        salt = await store.get_or_create_vault_salt(candidate_salt)
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise SecretVaultError("Could not load or persist the installation vault salt.") from exc
+    cache_key = ("scrypt", store, master_key, salt)
+    vault = _VAULT_CACHE.get(cache_key)
+    if vault is None:
+        vault = SecretVault(master_key=master_key, salt=salt)
+        _VAULT_CACHE[cache_key] = vault
+    return vault
 
 
 # --------------------------------------------------------------------------
@@ -1030,15 +1032,6 @@ class Principal:
     roles: tuple[str, ...]  # roles *within* workspace_id
     session_id: str | None  # 'sid'; None for first-party API-key callers (none exist in v1)
     is_agency_staff: bool  # True for agency_admin / agency_operator
-
-
-def role_at_least(role: str, min_role: str) -> bool:
-    """Pure ordering over ROLE_RANK. client_approver is lowest on purpose."""
-    rank = ROLE_RANK.get(role)
-    floor = ROLE_RANK.get(min_role)
-    if rank is None or floor is None:
-        return False
-    return rank >= floor
 
 
 def roles_for(principal: Principal, workspace_id: str) -> tuple[str, ...]:
