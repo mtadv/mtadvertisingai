@@ -1,0 +1,63 @@
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# SQLite databases / runtime state
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Node (if web tooling is added later)
+node_modules/
+
+# macOS / OS cruft
+.DS_Store
+Thumbs.db
+
+# Extraction / scratch directories
+.cto-extract/
+
+# Logs
+*.log
+
+# Terraform state and provider binaries
+.terraform/
+*.tfstate
+*.tfstate.backup
+terraform.tfvars
+
+# Local editor settings
+.idea/
+.vscode/
+*.swp
+
+# NOTE: data/ is intentionally NOT ignored — it contains curated JSON catalogs
+# (agents.json, skills.json, etc.) referenced by config and required by tests.
+
+# Legacy venv backups
+.venv-*/
