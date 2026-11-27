@@ -7,6 +7,7 @@ docs/adr/0010-phase1-identity-tenancy-implementation.md ("Contract 1").
 
 from __future__ import annotations
 
+import base64
 import os
 
 import pytest
@@ -195,6 +196,19 @@ def test_get_vault_memoises(monkeypatch):
     v1.encrypt("x")
     c2 = v2.encrypt("x")
     assert v1.decrypt(c2) == "x"  # same instance / key decrypts each other's ciphertext
+
+
+def test_get_vault_rebuilds_when_master_key_changes(monkeypatch):
+    key_one = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    key_two = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    security._VAULT_INSTANCE = None
+    monkeypatch.setenv("AGENCY_MASTER_ENCRYPTION_KEY", key_one)
+    first = security.get_vault()
+    monkeypatch.setenv("AGENCY_MASTER_ENCRYPTION_KEY", key_two)
+    second = security.get_vault()
+
+    assert first is not second
+    assert second.decrypt(second.encrypt("x")) == "x"
 
 
 # ---------------------------------------------------------------------------

@@ -876,6 +876,7 @@ class SecretVault:
 # --------------------------------------------------------------------------
 
 _VAULT_INSTANCE: SecretVault | None = None
+_VAULT_CONFIGURATION: tuple[str, str] | None = None
 
 
 def get_vault(store: Any | None = None) -> SecretVault:
@@ -890,11 +891,11 @@ def get_vault(store: Any | None = None) -> SecretVault:
     (no ``AGENCY_MASTER_ENCRYPTION_KEY`` and no ``master_key`` supplied) —
     never silently falls back to a weak key.
     """
-    global _VAULT_INSTANCE
-    if _VAULT_INSTANCE is not None:
-        return _VAULT_INSTANCE
-
+    global _VAULT_CONFIGURATION, _VAULT_INSTANCE
     master_key = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
+    configuration = ("master_key", master_key)
+    if _VAULT_INSTANCE is not None and _VAULT_CONFIGURATION == configuration:
+        return _VAULT_INSTANCE
 
     try:
         _VAULT_INSTANCE = SecretVault(master_key=master_key, salt=generate_vault_salt(master_key))
@@ -903,6 +904,7 @@ def get_vault(store: Any | None = None) -> SecretVault:
         raise SecretVaultError(
             "No secret vault available: " + str(exc)
         ) from exc
+    _VAULT_CONFIGURATION = configuration
 
     return _VAULT_INSTANCE
 
