@@ -47,6 +47,12 @@ from .storage import Store
 app = FastAPI(title='AI Advertising Agency OS', version='0.1.0', description='Starter API for a provider-independent full-service advertising agency.')
 registry = Registry(); store = Store(); runtime = AgentRuntime(registry, store); mesh = AgentMesh(registry, store)
 
+
+def _configured_path(profile: dict, key: str, default: str) -> str:
+    """Get an optional provider endpoint override without accepting invalid paths."""
+    configured = (profile.get("generation_config") or {}).get(key, default)
+    return configured if isinstance(configured, str) and configured.startswith("/") else default
+
 # ---------------------------------------------------------------------------
 # Auth dependencies (session-based, membership-derived tenancy)
 # ---------------------------------------------------------------------------
@@ -242,13 +248,6 @@ async def login(req: LoginRequest, response: Response):
     ws_id = next(iter(roles_by_ws)) if roles_by_ws else None
     roles = tuple(roles_by_ws.get(ws_id, ())) if ws_id else ()
 
-    principal = Principal(
-        user_id=user['id'], email=user['email'], status=user['status'],
-        mfa_enrolled=bool(user.get('mfa_enrolled')), workspace_id=ws_id,
-        roles=roles, session_id=session_id,
-        is_agency_staff=bool(user.get('is_agency_admin')) or any(r in ('agency_admin','agency_operator') for r in roles),
-    )
-    request_state_placeholder = None  # no request object here; cookie set by caller pattern below
     set_session_cookie(response, raw_token)
     return LoginResponse(
         access_token=raw_token, token_type='bearer',

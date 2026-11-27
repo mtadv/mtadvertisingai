@@ -366,7 +366,7 @@ async def test_cancellation_stops_new_steps(mesh, workflow_a, provider):
         )
     )
     await asyncio.sleep(0)
-    cancel = await mesh.cancel_campaign(wf_id)
+    await mesh.cancel_campaign(wf_id)
     await run_task
 
     # Per ADR-0011 §c the durable outcome is that the workflow transitions to

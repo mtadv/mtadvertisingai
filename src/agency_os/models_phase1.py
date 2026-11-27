@@ -14,7 +14,7 @@ Notes
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 __all__ = [
     "AuthErrorResponse",

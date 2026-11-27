@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from .config import AGENCY_DATABASE_URL, DB_PATH
+from .security import SESSION_IDLE_TTL_SECONDS
 
 
 def _ensure_column(conn, table: str, column_def: str) -> None:

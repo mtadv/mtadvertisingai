@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Optional
 
 from ..config import DEFAULT_MODEL, DEFAULT_PROVIDER
 from ..models import new_id

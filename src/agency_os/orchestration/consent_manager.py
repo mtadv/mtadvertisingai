@@ -205,14 +205,10 @@ class ConsentManager:
         on the next consent check.
         """
         now = datetime.now(UTC).isoformat()
-        conditions = ["workspace_id=:w AND user_id=:u AND status='active'"]
-        params: dict[str, Any] = {"w": workspace_id, "u": user_id}
         scopes = [scope] if scope else list(CONSENT_SCOPES)
 
         async with self.store.async_session() as session:
             for s in scopes:
-                params["s"] = s
-                conditions_sql = " AND ".join(conditions + [f"scope=:s{k}" for k in range(1)]) if False else None
                 # Build the update dynamically per scope.
                 await session.execute(
                     text(

@@ -40,12 +40,7 @@ jobs:
         run: pytest -q
 
   ruff:
-    # NOTE: run `ruff check .` locally before enabling. Locally this job exits
-    # 1 due to pre-existing I001 (import-sorting) findings, so it is deliberately
-    # NOT blocking here (continue-on-error: true). Tighten to blocking once the
-    # codebase is ruff-clean.
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 

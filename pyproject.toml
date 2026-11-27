@@ -7,13 +7,21 @@ name = "ai-advertising-agency-os"
 version = "1.0.0"
 description = "Multi-agent advertising agency operating system with agent mesh, workflows, approvals and provider gateway"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "httpx>=0.27", "pydantic>=2.6", "cryptography>=42", "python-multipart>=0.0.9", "sqlalchemy[asyncio]>=2.0", "aiosqlite>=0.19", "PyJWT>=2.0", "argon2-cffi>=23.1"]
+dependencies = ["fastapi>=0.110", "uvicorn[standard]>=0.27", "httpx>=0.27", "pydantic>=2.6", "email-validator>=2.0", "cryptography>=42", "python-multipart>=0.0.9", "sqlalchemy[asyncio]>=2.0", "aiosqlite>=0.19", "PyJWT>=2.0", "argon2-cffi>=23.1"]
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-asyncio>=0.23"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+
+[tool.ruff]
+# This directory is a tracked reference snapshot, not executable project code.
+extend-exclude = ["referenceforgit"]
+
+[tool.ruff.lint]
+# Start with correctness checks; style rules can be adopted incrementally.
+select = ["F"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

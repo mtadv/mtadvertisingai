@@ -192,7 +192,7 @@ def test_get_vault_memoises(monkeypatch):
     v1 = security.get_vault()
     v2 = security.get_vault()
     assert v1 is v2
-    c1 = v1.encrypt("x")
+    v1.encrypt("x")
     c2 = v2.encrypt("x")
     assert v1.decrypt(c2) == "x"  # same instance / key decrypts each other's ciphertext
 

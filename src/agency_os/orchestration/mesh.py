@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from ..config import DEFAULT_PROVIDER
 from ..models import new_id
 from ..providers.gateway import ProviderGateway
+from ..security import Principal
 from .executor import StepExecutor
 from .scheduler import DAGScheduler
 

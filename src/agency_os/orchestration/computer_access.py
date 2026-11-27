@@ -233,7 +233,7 @@ class ComputerAccess:
     ) -> dict[str, Any]:
         """Write file content (requires 'files' consent)."""
         await self._verify_token(workspace_id, user_id, "files", consent_token)
-        result = self._write_file_local(path, content)
+        self._write_file_local(path, content)
         await self.audit_log_access(
             workspace_id, user_id, "files.write", path,
             "ok", {"path": path, "bytes": len(content.encode("utf-8"))},
