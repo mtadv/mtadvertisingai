@@ -1,4 +1,93 @@
-"""Phase 1 security primitives — authentication, sessions, TOTP, secret vault."""
+"""Phase 1 security primitives — authentication, sessions, TOTP, secret vault.
+
+This module is deliberately **framework-free**: it imports no FastAPI (and no
+Starlette) so it can be used from FastAPI, from background jobs, from CLI
+tools and from tests without pulling the web stack in.
+
+Contract (frozen 2026-11-20 — the API layer codes against these names):
+
+    hash_password(plain: str) -> str                     # argon2id
+    verify_password(plain: str, hashed: str) -> bool
+    password_policy_ok(plain: str) -> list[str]          # [] == acceptable
+
+    create_access_token(claims: dict) -> str             # HS256 JWT, typ=access
+    decode_access_token(token: str) -> dict | None       # None on ANY failure
+
+    hash_token(raw: str) -> str                          # sha256, for at-rest token hashes
+
+    generate_totp_secret() -> str                        # base32, RFC 6238
+    totp_now(secret: str, at: float | None = None) -> str
+    verify_totp(secret: str, code: str, window: int = 1) -> bool
+
+    generate_recovery_codes(n: int = 10) -> list[str]
+    hash_recovery_code(code: str) -> str
+
+    SecretVault().encrypt(text) -> str
+    SecretVault().decrypt(token) -> str
+
+Token / session design (ADR-0010 §1.3, §1.5)
+--------------------------------------------
+**JWTs are link tokens only — never app sessions.** A JWT may be used for
+email-verification / password-reset / invite links (``create_link_token``),
+where ``workspace_id`` and ``roles`` are *advisory* display data and must be
+re-derived from the database at redemption time. Application authentication is
+an **opaque server-side session token**: ``new_session_token()`` →
+``hash_session_token()`` → a ``sessions`` row. The cookie holds only the raw
+opaque token; the DB holds its sha256. There is no long-lived JWT for app
+sessions, so a stolen JWT cannot outlive a revoked membership.
+
+``create_access_token`` / ``decode_access_token`` are kept as thin, fully
+validated HS256 helpers (the name the earlier brief froze) but they are
+**not** the session mechanism and carry no authority.
+
+SecretVault key derivation (this is the fix for the old unsalted sha256 bug)
+--------------------------------------------------------------------------
+Two supported modes, checked in this order, both fail closed:
+
+1. ``AGENCY_MASTER_ENCRYPTION_KEY`` / ``AGENCY_JWT_SECRET`` style **direct
+   Fernet key** — if the configured master key is already a urlsafe-b64
+   32-byte key (Fernet.generate_key() output), it is used verbatim.
+2. Otherwise, if a ``SecretVault`` was constructed with a ``salt`` (or a
+   store-provided ``get_vault_salt``/``set_vault_salt`` salt is available),
+   a 32-byte Fernet key is derived with **scrypt** (n=2**10, r=8, p=1) over
+   ``MASTER_KEY + per-install random salt`` read from the ``vault_salt``
+   table. The salt is generated once per install (16 CSPRNG bytes, base64)
+   and persisted, so ciphertext survives restarts while the derivation is no
+   longer a bare ``sha256(master_key)`` that two installs with the same
+   master key would share.
+
+If neither a direct Fernet key nor a master key + salt is available, the
+vault refuses to construct (``SecretVaultError``). There is **no insecure
+literal fallback**: the two dev literals that used to sit in this module were
+deleted outright, not renamed, so the ADR-0010 CI grep gate cannot trip on
+them. Tests that need a vault either pass a Fernet key in the constructor or
+set the env var first.
+
+Import safety (this matters — see ADR-0010 §1.9 vs. §1.12)
+---------------------------------------------------------
+``SecretVault.__init__`` fails closed, but **nothing constructs a vault at
+import time**: importing this module with no key configured succeeds. Use the
+memoised ``get_vault(store=None)`` accessor for request-time construction, or
+construct ``SecretVault(key=...)`` yourself where you already hold the key.
+ADR-0010 §1.9 literally asks for a module-scope ``vault = SecretVault()``;
+that would make ``import agency_os.security`` raise and take down unrelated
+imports (the campaign-approval tests import this module through the mesh), so
+the lazy accessor is the implementation of the same requirement without the
+import-time blast radius.
+
+Notes / limitations
+-------------------
+* ``hash_token`` is a plain sha256 (no HMAC). That is the correct primitive
+  for storing *high-entropy* single-use tokens at rest (email-verification,
+  invite, recovery), where a leaked database must not reveal a usable token.
+  It is NOT for passwords — use ``hash_password`` there.
+* TOTP is implemented with the stdlib only (hmac/hashlib/base64/struct/time);
+  no ``pyotp`` dependency was added.
+* argon2-cffi is an optional dependency: if it is not installed the module
+  still imports and every argon2 operation raises
+  ``SecurityConfigurationError`` rather than silently falling back to a weak
+  hash.
+"""
 
 from __future__ import annotations
 
