@@ -211,6 +211,16 @@ def test_get_vault_rebuilds_when_master_key_changes(monkeypatch):
     assert second.decrypt(second.encrypt("x")) == "x"
 
 
+def test_get_vault_uses_direct_fernet_keys_without_derivation(monkeypatch):
+    key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    security._VAULT_INSTANCE = None
+    monkeypatch.setenv("AGENCY_MASTER_ENCRYPTION_KEY", key)
+
+    ciphertext = security.SecretVault().encrypt("provider-key")
+
+    assert security.get_vault().decrypt(ciphertext) == "provider-key"
+
+
 # ---------------------------------------------------------------------------
 # hash_token
 # ---------------------------------------------------------------------------

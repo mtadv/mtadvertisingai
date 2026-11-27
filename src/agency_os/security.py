@@ -893,12 +893,22 @@ def get_vault(store: Any | None = None) -> SecretVault:
     """
     global _VAULT_CONFIGURATION, _VAULT_INSTANCE
     master_key = os.getenv("AGENCY_MASTER_ENCRYPTION_KEY", "")
-    configuration = ("master_key", master_key)
+    is_direct_fernet_key = _is_fernet_key(master_key)
+    configuration = (
+        "fernet" if is_direct_fernet_key else "master_key",
+        master_key,
+    )
     if _VAULT_INSTANCE is not None and _VAULT_CONFIGURATION == configuration:
         return _VAULT_INSTANCE
 
     try:
-        _VAULT_INSTANCE = SecretVault(master_key=master_key, salt=generate_vault_salt(master_key))
+        if is_direct_fernet_key:
+            _VAULT_INSTANCE = SecretVault(key=master_key)
+        else:
+            _VAULT_INSTANCE = SecretVault(
+                master_key=master_key,
+                salt=generate_vault_salt(master_key),
+            )
     except SecretVaultError as exc:
         # Re-raise from the accessor so call sites know exactly what's missing.
         raise SecretVaultError(
